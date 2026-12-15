@@ -106,3 +106,16 @@ git -C "D:\PostgreSQL server" rev-parse --short HEAD  # database commit to note 
 ```
 
 The pytest and probe commands will work once change 00 has created `tests\` and `scripts\`.
+
+## Skills: use ONLY when I name them in the task
+- pydantic-models-py: settings class and Polymarket API models
+- postgresql: schema design (database repo work only; docs/PLAN.md and
+  docs/db-contract.md win over it)
+- code-review: run at the end of every change
+- code-explainer: after each change, explain the new code to me in detail
+Skills in .claude/skills-parked are off limits.
+
+## Working with me
+- I am a university student learning from this project. For every file you
+  create, explain what it does and why, in plain language, before moving on.
+- Never read, print or commit `.env`.
