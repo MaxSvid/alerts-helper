@@ -1,0 +1,108 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Overview
+
+Project plan: see docs/PLAN.md.
+
+A Telegram bot (aiogram 3) that polls the Polymarket Data API v2 for trades by tracked wallets and sends alerts to whitelisted users. It stores its state in PostgreSQL and reaches it through PgBouncer. The database comes from a **separate** repo.
+
+- **Workflow:** one OpenSpec change at a time, in PLAN.md section 7 order. The steps are propose, apply, check the change's "Done when", then archive. Don't start a change whose dependencies aren't archived.
+- **PROBE facts:** PLAN.md section 3 marks some facts as PROBE (unconfirmed). If reality differs, update PLAN.md first, then the code.
+- **State on 2026-12-15:** only the `uv init` skeleton exists: a hello-world `main.py` and an empty `src/`. Change 00 hasn't been done. `tests/`, `scripts/` and `openspec/` don't exist yet.
+
+## Architecture & Patterns
+
+The bot is one process with one asyncio loop, wired together in `app.py` (`Application`). It runs three long-running tasks that share one connection pool:
+1. **aiogram polling:** handlers call services, services call repositories.
+2. **`WalletMonitor`:** polls each watched wallet through a `TradeSource` interface. Today that's `ActivityTradeSource`; an on-chain source may be added later. It stores each trade and advances a per-wallet cursor.
+3. **`OutboxDispatcher`:** claims rows from `alert_outbox` and sends them to Telegram.
+
+Rules that span several files:
+- **One statement for a trade and its alerts.** Storing a trade and queueing its alerts happen in one SQL statement: an `INSERT ... ON CONFLICT DO NOTHING RETURNING` CTE feeds the `alert_outbox` insert. A replayed trade queues 0 alerts.
+- **At-least-once delivery.** The dispatcher claims rows with `FOR UPDATE SKIP LOCKED` and reclaims rows stuck in `sending`. A rare duplicate after a crash is accepted.
+- **Cursors never move backwards.** A newly tracked wallet starts with cursor = now, so its history is never replayed. Each poll re-reads a 30 s overlap, and database dedupe absorbs the repeats.
+- **Layering.** Handlers contain no SQL, and repositories never call Telegram. A handler parses the command, calls one service method and sends one reply. Services return result codes (`added`, `duplicate`, `limit`, `bad_address`, `removed`, `not_tracked`), and the handler maps each code to text.
+- **Classes vs functions.** Use classes only for things with a lifecycle or state: `Database`, `PolymarketClient`, the monitor, the dispatcher, repositories. Formatting and parsing are plain functions (`bot/formatters.py`).
+
+## Stack Best Practices
+
+- **psycopg 3 behind PgBouncer (transaction mode):**
+  - Create one `AsyncConnectionPool` per process with `open=False`, `prepare_threshold=None` and `dict_row`, and at most 8–10 connections.
+  - Use fully qualified `<schema>.<table>` names in SQL.
+- **Polymarket Data API v2** (checked against the docs and `/v2/openapi.json` on 2026-12-15):
+  - **Base URL:** `https://data-api.polymarket.com/v2`, no auth. v1 was retired on 2026-11-02.
+  - **Pagination:** cursor only. Responses look like `{data, pagination: {limit, offset, has_more, next_cursor}}`. Follow `next_cursor` until it is `null`, and resend identical filters on every page.
+  - **`/v2/activity`:** filter with `type=TRADE` and pass `sort_direction=ASC`, because the default is `DESC`. `start`/`end` are epoch seconds.
+  - **`/v2/trades`:** `taker_only` defaults to `true`. Pass `false` to include trades where the wallet was the maker. Whether `/v2/activity` includes maker trades is still a PROBE.
+  - **`user` parameter:** takes the **proxy wallet** address, which responses call `proxy_wallet`.
+  - **Rate limits:** per IP, over sliding 10 s windows: 200 for `/activity`, 200 for `/positions`, 300 for `/trades`, 800 across all of v2.
+  - **Errors:** `429` and `503 request_timeout` carry `Retry-After` in seconds. Back off with jitter on 5xx and network errors, and log the `x-trace-id` header.
+  - The delay between a trade and its appearance in the API is not documented (PROBE). `/v2/status` reports how far the data lags behind the chain.
+- **Telegram:** use HTML parse mode, and run `html.escape()` on every market title and user label.
+
+## Anti-Patterns
+
+- Splitting the trade insert and the alert fan-out into two statements, or doing "select, then insert" instead of `ON CONFLICT`.
+- Using `LISTEN/NOTIFY`, which PgBouncer transaction mode doesn't support.
+- Passing `options=-c search_path=...` in the connection string, which PgBouncer rejects.
+- Sending `offset` to the v2 API, which returns HTTP 400, or changing filters partway through a cursor walk.
+- Enforcing wallet limits in Python. The database trigger is the single source of truth.
+- Inventing column names. Take them from `docs/db-contract.md`; the SQL in PLAN.md section 6 is only a sketch.
+- Writing schema SQL in this repo. It belongs in the database repo.
+
+## Data Models
+
+**Database repo:** `D:\PostgreSQL server` (GitHub `MaxSvid/PostgreSQL-server`), checked at commit `690f684`. Read it, but don't edit it from here. The schema lives in `database/init/*.sql`, and no migrations exist yet. It **differs from PLAN.md**:
+- **Schemas:**
+  - The tables are in schema `telegram`, which has no owner and grants the bot nothing.
+  - A second schema, `telegram_bot`, is owned by the bot login and is its default search path.
+  - Which schema the bot uses is undecided.
+- **`tiers(tier TEXT PK, max_wallets)`:** rows `standard`=5 and `team`=12. There is no `user` tier.
+- **`bot_users` and `wallets`:** the SQL is broken.
+  - `bot_users` has two primary keys and no Telegram-ID column.
+  - In `wallets`, `address` and `label` have no types.
+- **No shared wallet list:** `wallets` holds one row per user (`user_id` FK). There is no `user_wallets` table and no `watched_wallets` view.
+- **Planned alert tables** (change 01, not created yet): `trade_events`, `alert_outbox`, `wallet_cursors`, and a `v_user_wallets` view. Draft SQL is in PLAN.md section 6.
+- **Wallet addresses** are stored as `0x` + 40 lowercase hex.
+
+**Polymarket `/v2/activity` items:** `proxy_wallet`, `timestamp`, `condition_id`, `type`, `size`, `usdc_size`, `transaction_hash`, `price`, `token_id`, `side`, `outcome_index`, `title`, `slug`, `event_slug`, `outcome`.
+
+**Polymarket `/v2/positions` items:** `current_size`, `avg_price`, `current_price`, `current_value`, `total_cost_usdc`, `unrealized_pnl`, `title`, `outcome`, `redeemable`, `mergeable`. `status` defaults to `OPEN`, and the sort defaults to `CURRENT_VALUE`.
+
+`docs/db-contract.md` (change 01) can't be written until the database repo is fixed.
+
+## Security & Configuration
+
+- **Secrets:** settings come from `.env`, which is never committed; `.env.example` holds empty values. `.gitignore` doesn't list `.env` yet, so add it before any `git add .`.
+- **Whitelist:** `ALLOWED_USER_IDS` controls access. Strangers get "You are not authorized to use it." for both messages and button presses.
+- **Database login:** **`usr_telegram_bot`**, not the `app_telegram_bot` that PLAN.md names. The roles `grp_owner` and `grp_telegram_write` don't exist, and the login has no connection limit set.
+- **Connection:**
+  - Locally: SSH tunnel to the VPS, `DB_HOST=127.0.0.1`, `DB_PORT=6432`.
+  - In Docker on the VPS: join network **`alpha1_vps_network`** and use `DB_HOST=pgbouncer`, `DB_PORT=5432` (PgBouncer listens on 5432 inside the network).
+- **Database repo bugs to fix before change 01:**
+  - Init scripts `01` and `04` hard-code database `my_database`, but `.env.example` uses `appdb`.
+  - `04` has invalid `PASSWORD:` syntax.
+  - `pgbouncer.ini`'s `auth_query` calls `public.pgbouncer_auth_lookup`, but the function created is `pgbouncer.get_auth`.
+  - The password variable `APP_TELEGRAM_BOT_PASSWORD` is never passed to the container.
+  - The `proxies` table lands in `public`.
+- **`pyproject.toml`:** it depends on `dotenv`; use `python-dotenv` instead. It also has no build-system yet, which the `src/` layout needs.
+
+## Commands & Scripts
+
+Windows PowerShell, Python 3.13 managed with uv:
+
+```powershell
+uv sync                                               # install dependencies
+uv run python main.py                                 # run the bot
+uv run pytest                                         # all tests
+uv run pytest tests\db                                # DB tests (need a scratch database)
+uv run pytest tests\path\test_x.py::test_name         # single test
+uv run pytest -k "outbox and not slow"                # tests by name
+uv run python scripts\probe_api.py 0xWALLET           # Polymarket API probe (change 05)
+ssh -N -L 6432:127.0.0.1:6432 <vps-host>              # tunnel to the VPS PgBouncer (keep open)
+git -C "D:\PostgreSQL server" rev-parse --short HEAD  # database commit to note in db-contract.md
+```
+
+The pytest and probe commands will work once change 00 has created `tests\` and `scripts\`.
