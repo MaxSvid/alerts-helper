@@ -8,9 +8,8 @@ Project plan: see docs/PLAN.md.
 
 A Telegram bot (aiogram 3) that polls the Polymarket Data API v2 for trades by tracked wallets and sends alerts to whitelisted users. It stores its state in PostgreSQL and reaches it through PgBouncer. The database comes from a **separate** repo.
 
-- **Workflow:** one OpenSpec change at a time, in PLAN.md section 7 order. The steps are propose, apply, check the change's "Done when", then archive. Don't start a change whose dependencies aren't archived.
+- **Workflow:** one OpenSpec change at a time, in the PLAN.md section 10 order. The steps are propose, apply, check the change's "Done when", then archive. Don't start a change whose dependencies aren't archived.
 - **PROBE facts:** PLAN.md section 3 marks some facts as PROBE (unconfirmed). If reality differs, update PLAN.md first, then the code.
-- **State on 2026-12-15:** only the `uv init` skeleton exists: a hello-world `main.py` and an empty `src/`. Change 00 hasn't been done. `tests/`, `scripts/` and `openspec/` don't exist yet.
 
 ## Architecture & Patterns
 
@@ -48,7 +47,11 @@ Rules that span several files:
 - Using `LISTEN/NOTIFY`, which PgBouncer transaction mode doesn't support.
 - Passing `options=-c search_path=...` in the connection string, which PgBouncer rejects.
 - Sending `offset` to the v2 API, which returns HTTP 400, or changing filters partway through a cursor walk.
-- Enforcing wallet limits in Python. The database trigger is the single source of truth.
+- Hard-coding the wallet limit. For now every whitelisted user may track
+  `MAX_WALLETS_PER_USER` (default 6) wallets, read from config. Check the
+  count and insert in ONE transaction after locking the user row
+  (`SELECT ... FOR UPDATE`) so parallel taps can't exceed it. The tiers
+  table and a DB trigger replace this later (PLAN.md D6).
 - Inventing column names. Take them from `docs/db-contract.md`; the SQL in PLAN.md section 6 is only a sketch.
 - Writing schema SQL in this repo. It belongs in the database repo.
 
@@ -59,7 +62,7 @@ Rules that span several files:
   - The tables are in schema `telegram`, which has no owner and grants the bot nothing.
   - A second schema, `telegram_bot`, is owned by the bot login and is its default search path.
   - Which schema the bot uses is undecided.
-- **`tiers(tier TEXT PK, max_wallets)`:** rows `standard`=5 and `team`=12. There is no `user` tier.
+- **`tiers(tier TEXT PK, max_wallets)`:** rows `standard`=5 and `team`=12. There is no `user` tier. The bot does not use this table for now (flat `MAX_WALLETS_PER_USER` limit).
 - **`bot_users` and `wallets`:** the SQL is broken.
   - `bot_users` has two primary keys and no Telegram-ID column.
   - In `wallets`, `address` and `label` have no types.
@@ -75,7 +78,8 @@ Rules that span several files:
 
 ## Security & Configuration
 
-- **Secrets:** settings come from `.env`, which is never committed; `.env.example` holds empty values. `.gitignore` doesn't list `.env` yet, so add it before any `git add .`.
+- **Secrets:** settings come from `.env`, which is never committed (it is git-ignored: `git check-ignore -v .env` names the rule, and `git ls-files` must never list it). `.env.example` holds empty values or placeholders. Never use `git add -f`.
+- **Wallet limit:** `MAX_WALLETS_PER_USER` (default 6) in `.env`: one flat limit for every whitelisted user until tiers return after the database is finished.
 - **Whitelist:** `ALLOWED_USER_IDS` controls access. Strangers get "You are not authorized to use it." for both messages and button presses.
 - **Database login:** **`usr_telegram_bot`**, not the `app_telegram_bot` that PLAN.md names. The roles `grp_owner` and `grp_telegram_write` don't exist, and the login has no connection limit set.
 - **Connection:**
@@ -87,7 +91,7 @@ Rules that span several files:
   - `pgbouncer.ini`'s `auth_query` calls `public.pgbouncer_auth_lookup`, but the function created is `pgbouncer.get_auth`.
   - The password variable `APP_TELEGRAM_BOT_PASSWORD` is never passed to the container.
   - The `proxies` table lands in `public`.
-- **`pyproject.toml`:** it depends on `dotenv`; use `python-dotenv` instead. It also has no build-system yet, which the `src/` layout needs.
+- **`pyproject.toml`:** no build-system yet, which the `src/` layout needs (change 00). Dependencies were installed with `uv add` (aiogram, psycopg[binary,pool], httpx, python-dotenv; dev: pytest, pytest-asyncio).
 
 ## Commands & Scripts
 
