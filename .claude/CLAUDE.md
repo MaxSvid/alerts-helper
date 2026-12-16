@@ -111,6 +111,13 @@ git -C "D:\PostgreSQL server" rev-parse --short HEAD  # database commit to note 
 
 The pytest and probe commands will work once change 00 has created `tests\` and `scripts\`.
 
+### Commit policy
+- Claude MAY commit only: `openspec/**` and `.claude/**`.
+- Claude MUST NOT commit (or `git add`) anything else: `src/`, `tests/`, `scripts/`, `main.py`, `pyproject.toml`, `uv.lock`, `.gitignore`, `.env.example`, `docs/`.
+- After finishing a task group, stop and tell Max which files changed and suggest a commit message. Max reviews the diff and commits himself.
+- Never mix code and openspec/.claude files in one commit.
+- Never push. Max pushes.
+
 ## Skills: use ONLY when I name them in the task
 - pydantic-models-py: settings class and Polymarket API models
 - postgresql: schema design (database repo work only; docs/PLAN.md and
