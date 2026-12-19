@@ -4,10 +4,10 @@ Per CLAUDE.md: for every file created, explain in plain language what it does an
 
 ## 1. Packaging and repo hygiene
 
-- [ ] 1.1 Delete the empty `src/database/` folder and create `src/polypings/__init__.py` (empty); verify `src/` contains only `alerts/`
-- [ ] 1.2 In `pyproject.toml` rename the project to `polypings`, add `[build-system]` (hatchling) with no `[tool.hatch.build.targets.wheel]` section (see design decision 1), and keep the dependencies unchanged; run `uv sync` and verify it succeeds and `uv.lock` changed only for the project's own entry
-- [ ] 1.3 Verify `uv run python -c "import polypings"` exits 0 (spec: package installs with the dependency sync)
-- [ ] 1.4 Remove the `[Ss]cripts` line from `.gitignore`; verify `git check-ignore -v scripts/probe_api.py` prints nothing and `git check-ignore -v .env` still names the `.env` rule
+- [x] 1.1 Delete the empty `src/database/` folder and create `src/polypings/__init__.py` (empty); verify `src/` contains only `alerts/`
+- [x] 1.2 In `pyproject.toml` rename the project to `polypings`, add `[build-system]` (hatchling) with no `[tool.hatch.build.targets.wheel]` section (see design decision 1), and keep the dependencies unchanged; run `uv sync` and verify it succeeds and `uv.lock` changed only for the project's own entry
+- [x] 1.3 Verify `uv run python -c "import polypings"` exits 0 (spec: package installs with the dependency sync)
+- [x] 1.4 Remove the `[Ss]cripts` line from `.gitignore`; verify `git check-ignore -v scripts/probe_api.py` prints nothing and `git check-ignore -v .env` still names the `.env` rule
 
 ## 2. Settings, logging and entry point
 
