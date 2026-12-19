@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Project plan: see docs/PLAN.md. The project is called **PolyPings** (project name `polypings`, package `src/polypings/`, import `polypings`). Database-side names keep their old names (`kairos-database`, `alpha1_vps_network`, `usr_telegram_bot`, the PostgreSQL-server repo).
 
-A Telegram bot (aiogram 3) that polls the Polymarket Data API v2 for trades by tracked wallets and sends alerts to whitelisted users. It stores its state in PostgreSQL and reaches it through PgBouncer. The database comes from a **separate** repo.
+A Telegram bot (aiogram 3) that polls the Polymarket Data API v2 for trades by tracked wallets and sends alerts to whitelisted users. It stores its state in PostgreSQL and connects to it directly (PgBouncer comes later). The database comes from a **separate** repo.
 
 - **Workflow:** one OpenSpec change at a time, in the PLAN.md section 10 order. The steps are propose, apply, check the change's "Done when", then archive. Don't start a change whose dependencies aren't archived.
 - **PROBE facts:** PLAN.md section 3 marks some facts as PROBE (unconfirmed). If reality differs, update PLAN.md first, then the code.
@@ -27,8 +27,9 @@ Rules that span several files:
 
 ## Stack Best Practices
 
-- **psycopg 3 behind PgBouncer (transaction mode):**
-  - Create one `AsyncConnectionPool` per process with `open=False`, `prepare_threshold=None` and `dict_row`, and at most 8–10 connections.
+- **psycopg 3, direct connection to PostgreSQL:**
+  - Create one `AsyncConnectionPool` per process with `open=False` and `dict_row`, and at most 8–10 connections.
+  - PgBouncer comes later; when it's added, set `prepare_threshold=None` and switch `DB_PORT` to 6432.
   - Use fully qualified `<schema>.<table>` names in SQL.
 - **Polymarket Data API v2** (checked against the docs and `/v2/openapi.json` on 2026-12-15):
   - **Base URL:** `https://data-api.polymarket.com/v2`, no auth. v1 was retired on 2026-11-02.
@@ -44,8 +45,8 @@ Rules that span several files:
 ## Anti-Patterns
 
 - Splitting the trade insert and the alert fan-out into two statements, or doing "select, then insert" instead of `ON CONFLICT`.
-- Using `LISTEN/NOTIFY`, which PgBouncer transaction mode doesn't support.
-- Passing `options=-c search_path=...` in the connection string, which PgBouncer rejects.
+- Using `LISTEN/NOTIFY`, which PgBouncer transaction mode (planned for later) won't support.
+- Passing `options=-c search_path=...` in the connection string, which PgBouncer (planned for later) rejects.
 - Sending `offset` to the v2 API, which returns HTTP 400, or changing filters partway through a cursor walk.
 - Hard-coding the wallet limit. For now every whitelisted user may track
   `MAX_WALLETS_PER_USER` (default 6) wallets, read from config. Check the
@@ -83,8 +84,8 @@ Rules that span several files:
 - **Whitelist:** `ALLOWED_USER_IDS` controls access. Strangers get "You are not authorized to use it." for both messages and button presses.
 - **Database login:** **`usr_telegram_bot`**, not the `app_telegram_bot` that PLAN.md names. The roles `grp_owner` and `grp_telegram_write` don't exist, and the login has no connection limit set.
 - **Connection:**
-  - Locally: SSH tunnel to the VPS, `DB_HOST=127.0.0.1`, `DB_PORT=6432`.
-  - In Docker on the VPS: join network **`alpha1_vps_network`** and use `DB_HOST=pgbouncer`, `DB_PORT=5432` (PgBouncer listens on 5432 inside the network).
+  - Locally: SSH tunnel to the VPS, `DB_HOST=127.0.0.1`, `DB_PORT=5432`.
+  - In Docker on the VPS: join network **`alpha1_vps_network`** and use `DB_HOST=dev1_postgres`, `DB_PORT=5432`. (PgBouncer is `dev1_pgbouncer:5432` inside the network; 6432 is only its host-published port.)
 - **Database repo bugs to fix before change 01:**
   - Init scripts `01` and `04` hard-code database `my_database`, but `.env.example` uses `appdb`.
   - `04` has invalid `PASSWORD:` syntax.
@@ -105,7 +106,7 @@ uv run pytest tests\db                                # DB tests (need a scratch
 uv run pytest tests\path\test_x.py::test_name         # single test
 uv run pytest -k "outbox and not slow"                # tests by name
 uv run python scripts\probe_api.py 0xWALLET           # Polymarket API probe (change 05)
-ssh -N -L 6432:127.0.0.1:6432 <vps-host>              # tunnel to the VPS PgBouncer (keep open)
+ssh -N -L 5432:127.0.0.1:5432 <vps-host>              # tunnel to the VPS PostgreSQL (keep open)
 git -C "D:\PostgreSQL server" rev-parse --short HEAD  # database commit to note in db-contract.md
 ```
 
