@@ -62,7 +62,7 @@ Tap ➕ -> bot stores the state `TrackWallet.waiting_for_address`, sends `ASK_AD
  
 ## 5. File map (one job per file)
  
-All under `src/kairos_alerts/bot/`.
+All under `src/polypings/bot/`.
  
 | File | One job | Tested |
 |---|---|---|
@@ -118,7 +118,7 @@ Comes right after change 03. Move `/start` and `keyboards.py` out of 03: 03 keep
 **Why:** the first thing a user sees is the menu and the help; building it once, in separate small files, keeps every later change simple.
  
 **Proposal prompt:**
-> Adopt the front-end files from the UX bundle into `src/kairos_alerts/bot/`: `texts.py`, `commands.py`, `callbacks.py`, `states.py`, `keyboards/` (main_menu, cancel, wallets, settings), `handlers/` (start, help, cancel, fallback, and `all_routers()` with fallback last). In `bot/factory.py`: create the Bot with HTML as the default parse mode, build the Dispatcher with `settings=settings`, include `all_routers()`, and call `set_commands(bot, settings.allowed_user_ids)` once at startup. Make the whitelist middleware use `texts.NOT_AUTHORIZED`. Do not change the file contents without a failing test. Add `tests/bot/test_ux.py` and keep it green.
+> Adopt the front-end files from the UX bundle into `src/polypings/bot/`: `texts.py`, `commands.py`, `callbacks.py`, `states.py`, `keyboards/` (main_menu, cancel, wallets, settings), `handlers/` (start, help, cancel, fallback, and `all_routers()` with fallback last). In `bot/factory.py`: create the Bot with HTML as the default parse mode, build the Dispatcher with `settings=settings`, include `all_routers()`, and call `set_commands(bot, settings.allowed_user_ids)` once at startup. Make the whitelist middleware use `texts.NOT_AUTHORIZED`. Do not change the file contents without a failing test. Add `tests/bot/test_ux.py` and keep it green.
  
 **Tasks:**
 - [ ] Copy the bundle into the repo; run `uv run pytest tests/bot -q` (35 tests)

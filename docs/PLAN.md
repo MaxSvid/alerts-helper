@@ -1,11 +1,11 @@
-# Kairos Alerts Bot: Build Plan (for OpenSpec)
+# PolyPings Bot: Build Plan (for OpenSpec)
 
-Telegram bot that watches Polymarket wallets and sends each tracked wallet's new trades to the team, using aiogram 3, psycopg 3 (async pool), the Polymarket Data API v2 and the existing, **separate** `kairos-database` (PostgreSQL behind PgBouncer). The database repo is not linked to the bot repo yet; it can be added as a git submodule once PostgreSQL is finished (change 13).
+Telegram bot that watches Polymarket wallets and sends each tracked wallet's new trades to the users who track it, using aiogram 3, psycopg 3 (async pool), the Polymarket Data API v2 and the existing, **separate** `kairos-database` (PostgreSQL; the bot connects directly for now, PgBouncer comes later). The database repo is not linked to the bot repo yet; it can be added as a git submodule once PostgreSQL is finished (change 13).
 
 ## 0. How to use this file
 
 1. Work **one change at a time**, in order (section 7).
-2. For each change: paste its **Proposal prompt** into `/opsx:propose`, review the generated tasks, run `/opsx:apply`, test against the **Done when** line, then `/opsx:archive`.
+2. For each change: paste its **Proposal prompt** into `/openspec-propose`, review the generated tasks, run `/openspec-apply-change`, test against the **Done when** line, then `/openspec-archive-change`. Each change gets its own git branch (`change-NN-<topic>`), merged to `main` through a PR.
 3. Never start a change whose dependencies are not archived.
 4. If a fact marked **PROBE** turns out different from this plan, fix the plan first, then the code. A plan that disagrees with reality is worse than none.
 
@@ -14,16 +14,16 @@ Telegram bot that watches Polymarket wallets and sends each tracked wallet's new
 ## 1. Scope
 
 **MVP (v1.0):**
-- Only whitelisted Telegram users can use the bot.
+- Open access: any Telegram user can use the bot (no whitelist). `TEAM_USER_IDS` (the owner and 3 teammates) only decides the higher wallet limit.
 - `/track <address> [label]`, `/untrack <address>`, `/list`.
 - Every new trade by a tracked wallet is sent to everyone who tracks that wallet, within seconds to a few tens of seconds.
 - `/positions` shows a wallet's open positions with market names.
 - `/notifymode full|compact`, `/plan`.
-- Limits: every whitelisted user tracks up to **6** wallets (`MAX_WALLETS_PER_USER` in `.env`, default 6). Wallet tiers (5 regular / 12 team, stored in the database) come later, after PostgreSQL is finished.
+- Limits, free for now: team members track up to **15** wallets (`TEAM_MAX_WALLETS`), everyone else up to **8** (`MAX_WALLETS_PER_USER`); both come from `.env`. Tiers (public, team, paid) stored in the database, and paid subscriptions, come later, after the MVP.
 - You can see in the database which username tracks which wallet.
-- Runs 24/7 in Docker on the VPS, talking to PostgreSQL through PgBouncer.
+- Runs 24/7 in Docker on the VPS, talking directly to PostgreSQL (PgBouncer comes later).
 
-**Not in MVP:** wallet tiers (5 / 12) and the database trigger that enforces them, the database submodule (change 13), historical backfill and PnL, wallet scoring, Hyperliquid, web dashboard, on-chain listener (kept as an optional later change, section 7 change 12), payments.
+**Not in MVP:** wallet tiers (public / team / paid) and the database trigger that enforces them, subscriptions and payments (section 7 change 14), PgBouncer, the database submodule (change 13), historical backfill and PnL, wallet scoring, Hyperliquid, web dashboard, on-chain listener (kept as an optional later change, section 7 change 12).
 
 ---
 
@@ -32,11 +32,11 @@ Telegram bot that watches Polymarket wallets and sends each tracked wallet's new
 | # | Decision | Why |
 |---|---|---|
 | D1 | **Detect trades by polling the Data API v2** (`/v2/activity`) behind a `TradeSource` interface | It is the API you asked to use, needs no RPC provider, and is far simpler. The on-chain listener decided earlier needs the V2 exchange ABI and addresses, which I could not confirm. The interface lets you add the on-chain source later without touching the rest. Trade-off: latency equals your poll interval (default 5 s per cycle), and rate limits are unknown (PROBE). |
-| D2 | **Database stays a separate repo for now; no submodule yet** | You are still building PostgreSQL, so its files change often, and a submodule would add a two-commit routine on every change. The bot only needs the database at runtime through PgBouncer, not its files. The bot's knowledge of the tables lives in `docs/db-contract.md`, copied by hand from the database repo. When PostgreSQL is finished, add the submodule (change 13) to pin the schema version. |
-| D3 | **One database login (`app_telegram_bot`) for the whole bot process** | Your access doc defines this login. Splitting the bot and the detector into two logins is possible later but is premature complexity for one process. |
-| D4 | **Outbox table for alerts**: detector writes "send X to user Y", dispatcher sends | A crash between "trade seen" and "message sent" loses nothing. At-least-once delivery (a rare duplicate after a crash is accepted). `LISTEN/NOTIFY` is avoided because PgBouncer transaction mode does not support it. |
-| D5 | **Whitelist from `.env` (`ALLOWED_USER_IDS`)** for the MVP; later an admin `/adduser` | Matches how you run it today. Simple enough for non-coders to read. |
-| D6 | **Flat limit from config for now** (`MAX_WALLETS_PER_USER`, default 6 per user); tiers after the database is finished | Only two trusted people use the bot, so tiers add work without value yet. The limit is checked in the same transaction as the insert, after locking the user row, so two quick taps cannot exceed it. When PostgreSQL is finished, the `tiers` table (5 / 12) and a database trigger replace this check, so no future script can bypass it. |
+| D2 | **Database stays a separate repo for now; no submodule yet** | You are still building PostgreSQL, so its files change often, and a submodule would add a two-commit routine on every change. The bot only needs the database at runtime (a direct connection for now, PgBouncer later), not its files. The bot's knowledge of the tables lives in `docs/db-contract.md`, copied by hand from the database repo. When PostgreSQL is finished, add the submodule (change 13) to pin the schema version. |
+| D3 | **One database login (`usr_telegram_bot`) for the whole bot process** | The database repo defines this login (your access doc calls it `app_telegram_bot`). Splitting the bot and the detector into two logins is possible later but is premature complexity for one process. |
+| D4 | **Outbox table for alerts**: detector writes "send X to user Y", dispatcher sends | A crash between "trade seen" and "message sent" loses nothing. At-least-once delivery (a rare duplicate after a crash is accepted). `LISTEN/NOTIFY` is avoided because PgBouncer transaction mode (planned for later) will not support it. The bot connects directly to PostgreSQL for now. |
+| D5 | **Open access; `TEAM_USER_IDS` only decides the higher limit** | The bot is for everyone, so no whitelist and no rejection message. The team list (the owner and 3 teammates) is read from `.env` and only affects the wallet limit. |
+| D6 | **Limits come from `Settings.wallet_limit(telegram_id)`**: `TEAM_MAX_WALLETS` (default 15) for team members, `MAX_WALLETS_PER_USER` (default 8) for everyone else; later a tiers table (public, team, paid) replaces it | Free for now, so a config value is enough. The limit is checked in the same transaction as the insert, after locking the user row, so two quick taps cannot exceed it. When tiers arrive, the `tiers` table and a database trigger replace this check, so no future script can bypass it. |
 | D7 | **OOP only where something has a lifecycle or state**: `Database`, `PolymarketClient`, `WalletMonitor`, `OutboxDispatcher`, `Application`, repositories. Formatting and parsing stay plain functions | You asked for async OOP with one file per task. Classes that wrap nothing add noise. |
 | D8 | **Telegram messages use HTML parse mode with `html.escape()` on every market title and label** | Market titles contain `<`, `&` and similar; unescaped, Telegram rejects the message. |
 
@@ -83,7 +83,7 @@ flowchart LR
     USER["Team member"] -->|/track /list /positions| BOT["aiogram handlers"]
     BOT --> SVC["Services"] --> DB
     BOT -->|/positions| PM
-    DB -.-> PGB["PgBouncer :6432"]
+    DB -.-> PGB["PgBouncer :6432<br/>(later)"]
 ```
 
 One Python process, one asyncio event loop, three long-running tasks: aiogram polling, `WalletMonitor`, `OutboxDispatcher`. They share one connection pool.
@@ -92,16 +92,16 @@ One Python process, one asyncio event loop, three long-running tasks: aiogram po
 
 ## 5. Folder layout
 
-Your project root: `D:\Kairos Core Projects\Bot Alerts`. Package name below is `kairos_alerts` (rename freely).
+Your project root: `D:\PolyPing Core Projects\PolyPing Bot Alerts`. The package is `polypings`. Each change creates the folders it needs.
 
 ```
-Bot Alerts/
+PolyPing Bot Alerts/
 ├─ openspec/                     ← created by `openspec init`
 ├─ docs/
 │   └─ db-contract.md            ← real tables/columns, copied by hand from the separate database repo (change 01)
 ├─ scripts/
 │   └─ probe_api.py              ← one-off API probe (change 05)
-├─ src/kairos_alerts/
+├─ src/polypings/
 │   ├─ config.py                 ← Settings: reads .env, validates, one object
 │   ├─ logging_setup.py
 │   ├─ app.py                    ← Application: builds everything, starts and stops it
@@ -125,15 +125,14 @@ Bot Alerts/
 │   │   └─ positions_service.py  ← fetch + cache positions
 │   └─ bot/
 │       ├─ factory.py            ← builds Bot and Dispatcher, registers routers
-│       ├─ middlewares/whitelist.py
-│       ├─ handlers/ start.py wallets.py positions.py settings.py admin.py
+│       ├─ handlers/ start.py wallets.py positions.py settings.py
 │       ├─ keyboards.py
 │       └─ formatters.py         ← format_alert, format_positions (plain functions)
 ├─ tests/
 ├─ main.py                       ← asyncio.run(Application().run())
 ├─ .env                          ← NEVER committed
 ├─ .env.example
-├─ .gitignore  .python-version  pyproject.toml  uv.lock  README.md
+├─ .gitignore  pyproject.toml  uv.lock  README.md
 ```
 
 Rules that keep it readable for teammates who do not code:
@@ -223,44 +222,30 @@ Why one statement: a crash can never leave a trade stored without its alerts.
 
 **Claim a batch for sending** (tested pattern): `UPDATE alert_outbox SET status='sending', attempts=attempts+1, claimed_at=now() WHERE id IN (SELECT id FROM alert_outbox WHERE status='pending' ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED) RETURNING ...`. `SKIP LOCKED` means two dispatchers never take the same row.
 
-**Limits and "who tracks what"** (change 01a for now, tiers later): the limit is `MAX_WALLETS_PER_USER` (6) from `.env`. `WalletRepository.add` runs in ONE transaction: lock the user's row with `SELECT ... FOR UPDATE`, count the user's wallets, insert only if the count is below the limit, and return the `limit` result code otherwise. The lock makes two simultaneous `/track` commands queue up, so both cannot pass the count (the same pattern as the trigger I tested earlier, where 20 parallel inserts against a limit of 5 let exactly 5 through). A view `v_user_wallets` joins username, wallet address, label and tracked-since time. **Later**, after PostgreSQL is finished: move the check into a trigger driven by `tiers.max_wallets` (5 and 12) so no future script can bypass it, and add tier and limit to the view.
+**Limits and "who tracks what"** (change 01a for now, tiers later): the limit comes from `Settings.wallet_limit(telegram_id)` (`TEAM_MAX_WALLETS` 15 for team members, `MAX_WALLETS_PER_USER` 8 for everyone else, both from `.env`). `WalletRepository.add` runs in ONE transaction: lock the user's row with `SELECT ... FOR UPDATE`, count the user's wallets, insert only if the count is below the limit, and return the `limit` result code otherwise. The lock makes two simultaneous `/track` commands queue up, so both cannot pass the count (the same pattern as the trigger I tested earlier, where 20 parallel inserts against a limit of 5 let exactly 5 through). A view `v_user_wallets` joins username, wallet address, label and tracked-since time. **Later**, after PostgreSQL is finished: move the check into a trigger driven by a tiers table (public, team, paid) so no future script can bypass it, and add tier and limit to the view.
 
-**Connection rules:** the bot connects through PgBouncer (transaction mode), so the pool must pass `prepare_threshold=None` (otherwise repeated queries fail with `DuplicatePreparedStatement`). Do not send `options=-c search_path=...`; PgBouncer rejects it. Use fully-qualified `telegram.table` names, or set the role's `search_path` once in the database repo. Keep the pool at most 10 connections (the login limit is 15).
+**Connection rules:** the bot connects directly to PostgreSQL for now (port 5432; locally through the SSH tunnel). PgBouncer comes later; when it is added, switch to its port, pass `prepare_threshold=None` to the pool (otherwise repeated queries fail with `DuplicatePreparedStatement`) and never send `options=-c search_path=...` (PgBouncer rejects it). Always use fully-qualified `<schema>.<table>` names. Keep the pool at most 10 connections.
 
 ---
 
 ## 7. The changes (one OpenSpec change each)
 
-### 00: `project-foundation`
-**Why:** everything else builds on a repo that runs, loads settings and never commits secrets.
-
-**Proposal prompt (paste into `/opsx:propose`):**
-> Set up the repository for the Kairos alerts bot. The project is a uv project with a `src/` layout at the repo root. Create the package `src/kairos_alerts/` with the folders from plan section 5 (empty `__init__.py` files). Make the package importable by adding a hatchling build-system to `pyproject.toml`. The dependencies are already installed with uv (aiogram, psycopg[binary,pool], httpx, python-dotenv; dev: pytest, pytest-asyncio); do not change them. Add `config.py` with a `Settings` dataclass loaded from `.env` (BOT_TOKEN, ALLOWED_USER_IDS as a set of ints, DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, POLL_SECONDS, PM_BASE_URL, MAX_WALLETS_PER_USER as an int defaulting to 6) that fails with a clear message if something required is missing. Add `logging_setup.py`, `.env.example`, and make `main.py` start and print the loaded non-secret settings. `.env` must be git-ignored.
-
-**Tasks:**
-- [ ] GitHub repo created and pushed; then verify `.env` is not tracked (`git ls-files | Select-String "^\.env$"` prints nothing, `git check-ignore -v .env` names the rule) and that `.gitignore` has no `[Ss]cripts` pattern (`git check-ignore -v scripts/probe_api.py` prints nothing)
-- [x] `uv add aiogram "psycopg[binary,pool]" httpx python-dotenv` and `uv add --dev pytest pytest-asyncio` (done)
-- [ ] `pyproject.toml`: build-system (hatchling), and `[tool.hatch.build.targets.wheel] packages = ["src/kairos_alerts"]`; run `uv sync`
-- [ ] `openspec init`, create `CLAUDE.md` (project facts) and keep `.claude/RULES.md` as you have it elsewhere
-- [ ] `.env.example` with empty values; real `.env` locally only
-- [ ] `config.py`, `logging_setup.py`, `main.py` prints "settings OK"
-
-**Done when:** `uv run python main.py` prints the settings without secrets; `git status` never lists `.env`; a fresh `git clone` followed by `uv sync` and `uv run python main.py` works on another machine.
-
-**Ask Claude to explain:** what a `src` layout is and why `uv sync` needs a build system for it.
+### 00: `src-layout`
+The source of truth is `openspec/changes/change-00-src-layout/` (proposal, design, specs, tasks). Done when `uv run python main.py` prints the settings without secrets, `git status` never lists `.env`, and a fresh `git clone` followed by `uv sync` and `uv run python main.py` works.
 
 `.env.example`:
 ```dotenv
 BOT_TOKEN=
-ALLOWED_USER_IDS=111111111,222222222
-DB_HOST=127.0.0.1        # dev: SSH tunnel to the VPS PgBouncer; on the VPS: pgbouncer
-DB_PORT=6432
-DB_NAME=appdb
-DB_USER=app_telegram_bot
-DB_PASSWORD=
-POLL_SECONDS=5
-MAX_WALLETS_PER_USER=6
+TEAM_USER_IDS=
 PM_BASE_URL=https://data-api.polymarket.com/v2
+POLL_SECONDS=5
+MAX_WALLETS_PER_USER=8
+TEAM_MAX_WALLETS=15
+DB_HOST=127.0.0.1        # dev: SSH tunnel to the VPS PostgreSQL; in Docker on the VPS: dev1_postgres
+DB_PORT=5432             # direct to PostgreSQL; PgBouncer (6432) comes later
+DB_NAME=
+DB_USER=usr_telegram_bot
+DB_PASSWORD=
 ```
 
 ### 01a: `minimal-bot-tables`  *(the SQL is later handed to the separate database repo; the contract doc lives in the bot repo)*
@@ -300,29 +285,28 @@ PM_BASE_URL=https://data-api.polymarket.com/v2
 **Why:** one place owns the connection pool and every SQL statement; the rest of the app never touches SQL.
 
 **Proposal prompt:**
-> Add `db/database.py` with a `Database` class that owns a psycopg_pool.AsyncConnectionPool (min 1, max 8, `open=False`, `prepare_threshold=None`, `dict_row`) built from Settings, with `async open()`, `async close()` and `connection()`. Add repository classes in `db/repositories/`: `UserRepository` (upsert user by telegram_id and refresh username) and `WalletRepository` (add, remove, list for a user; list distinct watched addresses). `add` runs in ONE transaction: lock the user's row with `SELECT ... FOR UPDATE`, count the user's wallets, insert only if the count is below `Settings.max_wallets_per_user`, otherwise return a `limit` result; a duplicate returns `duplicate`. `TradeRepository`, `OutboxRepository` and `CursorRepository` are added later (changes 06 and 07), once change 01b has created their tables. SQL uses `%s` / named placeholders and the table names from `docs/db-contract.md`. Add tests that run against a local scratch database through PgBouncer or directly.
+> Add `db/database.py` with a `Database` class that owns a psycopg_pool.AsyncConnectionPool (min 1, max 8, `open=False`, `dict_row`; `prepare_threshold=None` is added when PgBouncer comes later) built from Settings, with `async open()`, `async close()` and `connection()`. Add repository classes in `db/repositories/`: `UserRepository` (upsert user by telegram_id and refresh username) and `WalletRepository` (add, remove, list for a user; list distinct watched addresses). `add` runs in ONE transaction: lock the user's row with `SELECT ... FOR UPDATE`, count the user's wallets, insert only if the count is below `Settings.wallet_limit(telegram_id)`, otherwise return a `limit` result; a duplicate returns `duplicate`. `TradeRepository`, `OutboxRepository` and `CursorRepository` are added later (changes 06 and 07), once change 01b has created their tables. SQL uses `%s` / named placeholders and the table names from `docs/db-contract.md`. Add tests that run against a local scratch database directly.
 
 **Tasks:**
 - [ ] `Database` class; `main.py` opens it and closes it on shutdown
-- [ ] `UserRepository` and `WalletRepository` with tests: add, duplicate, limit reached (the 7th wallet is refused), parallel adds never exceed 6, a wallet untracked by one user stays with the other
-- [ ] Run the same 10 queries 20 times through PgBouncer (guards against the prepared-statement error)
+- [ ] `UserRepository` and `WalletRepository` with tests: add, duplicate, limit reached (a wallet over `wallet_limit` is refused; team and regular limits differ), parallel adds never exceed the limit, a wallet untracked by one user stays with the other
 
-**Done when:** `uv run pytest tests/db` is green against a scratch database, including the PgBouncer run.
+**Done when:** `uv run pytest tests/db` is green against a scratch database.
 
 **Ask Claude to explain:** what a connection pool is and why the pool is created once per process; `ON CONFLICT` vs "select then insert".
 
-### 03: `whitelist-and-start`
-**Why:** nothing else should be reachable by strangers.
+### 03: `start-and-registration`
+**Why:** the bot is open to everyone, so `/start` is where a user first appears in the database. It needs `UserRepository` from change 02.
 
 **Proposal prompt:**
-> Add `bot/factory.py` that builds the aiogram `Bot` and `Dispatcher` and registers routers (database objects are added to the dispatcher's dependencies later, in change 04). Add `bot/middlewares/whitelist.py`: a middleware that, for messages and callback queries, answers "You are not authorized to use it." and stops if `from_user.id` is not in `Settings.allowed_user_ids`, otherwise lets the update through. It does not touch the database yet (user rows are created in change 04). Add `bot/handlers/start.py` with `/start` (welcome text and command list) and `bot/keyboards.py` with the reply-keyboard menu. Keep the middleware to a few lines of logic that non-programmers can read.
+> Add `bot/factory.py` that builds the aiogram `Bot` and `Dispatcher` and registers routers (database objects are passed to the dispatcher as dependencies). There is no whitelist middleware and no rejection message: every user may use the bot. Add `bot/handlers/start.py` with `/start`: it registers the user (upsert by Telegram ID, refreshing the username) through `UserRepository`, then shows a welcome text, the command list and a short privacy note: "PolyPing stores your Telegram ID and the wallets you track, to send you alerts." Add `bot/keyboards.py` with the reply-keyboard menu.
 
 **Tasks:**
-- [ ] Middleware registered for both `dp.message` and `dp.callback_query`
-- [ ] `/start` text + reply keyboard (Track/Untrack, My wallets, Positions, Notify mode, My plan, Help)
-- [ ] Test with mocked updates: allowed user gets the welcome, stranger gets the rejection, handler never runs for the stranger
+- [ ] Factory builds `Bot` (HTML parse mode) and `Dispatcher`, registers the routers
+- [ ] `/start` registers the user, replies with welcome + privacy note + reply keyboard (Track/Untrack, My wallets, Positions, Notify mode, My plan, Help)
+- [ ] Test with mocked updates: a new user is registered and gets the welcome with the privacy note; a second `/start` does not create a second row
 
-**Done when:** from a second Telegram account not in the whitelist, every message and button press gets the rejection; allowed users see the menu.
+**Done when:** from a Telegram account that is not in `TEAM_USER_IDS`, `/start` shows the menu and the privacy note, and the user has a row in `bot_users`; nobody gets a rejection.
 
 ### 04: `wallet-commands`
 **Why:** this is how wallets enter the system.
@@ -330,7 +314,7 @@ PM_BASE_URL=https://data-api.polymarket.com/v2
 **Proposal prompt:**
 > Add `services/wallet_service.py` (`WalletService`) and `bot/handlers/wallets.py` for `/track <address> [label]`, `/untrack <address>`, `/list`. The service normalises addresses (0x plus 40 hex, lower-cased), calls the repositories (making sure the user's row exists first), and returns a result code: added, duplicate, limit, bad_address, removed, not_tracked. Handlers only parse the command, call the service, and map the result code to a plain-language reply. When one user untracks a wallet another user still tracks, the other user keeps it. `/list` shows labels and addresses, HTML-escaped. If the probe (change 05) shows `user=` needs the proxy wallet, resolve the pasted profile address to the proxy wallet before storing.
 
-**Done when:** two allowed users track the same wallet; one untracks it and the other still sees it in `/list`; a bad address is rejected; a user's 7th wallet is refused with a clear message (limit = `MAX_WALLETS_PER_USER`, default 6) while the other user can still add their own.
+**Done when:** two users track the same wallet; one untracks it and the other still sees it in `/list`; a bad address is rejected; a regular user's 9th wallet is refused with a clear message (limit from `Settings.wallet_limit()`: 8 regular, 15 team) while the other user can still add their own.
 
 ### 05: `polymarket-client-and-probe`
 **Why:** the PROBE items in section 3 decide how detection works. Do this before writing the detector.
@@ -377,34 +361,40 @@ PM_BASE_URL=https://data-api.polymarket.com/v2
 
 **Done when:** `/positions` matches what the wallet's Polymarket page shows for open positions; tapping it five times in 10 seconds makes one API call.
 
-### 09: `settings-and-admin`
-**Why:** per-user alert style, visible limits, and a way to let new users in without editing `.env`.
+### 09: `settings`
+**Why:** per-user alert style and a visible limit.
 
 **Proposal prompt:**
-> Add `bot/handlers/settings.py` with `/notifymode full|compact` and `/plan` (wallets used out of `MAX_WALLETS_PER_USER`, alert style), and `bot/handlers/admin.py` with `/adduser <telegram_id>` and `/users` restricted to the `ALLOWED_USER_IDS` admins, which add or list users in `bot_users` so the whitelist can move from `.env` to the database. Keep `ALLOWED_USER_IDS` as the bootstrap admin list.
+> Add `bot/handlers/settings.py` with `/notifymode full|compact` and `/plan`, which shows "X of N wallets" (N from `Settings.wallet_limit(telegram_id)`) and the alert style. There is no `/adduser`: access is open, and `TEAM_USER_IDS` only decides the higher limit.
 
-**Done when:** an admin adds a user by Telegram ID; that user can `/track` up to `MAX_WALLETS_PER_USER` wallets and no more; `/users` shows who tracks what count.
+**Done when:** `/plan` shows "X of 8 wallets" for a regular user and "X of 15 wallets" for a team member; `/notifymode compact` changes how that user's alerts look.
 
 ### 10: `reliability`
 **Why:** a 24/7 bot fails in boring ways: network drops, slow API, restarts.
 
 **Proposal prompt:**
-> Add graceful shutdown to `Application` (cancel monitor, dispatcher and polling, close the HTTP client and pool in order), structured logging with wallet address and trade hash in messages, a "silent too long" watchdog that sends a message to the admin chat if the monitor has completed no successful poll cycle for N minutes, and a periodic summary log line (wallets watched, trades stored, alerts sent, failures). Make sure one slow API call cannot block the Telegram handlers (everything is async; calls have timeouts).
+> Add graceful shutdown to `Application` (cancel monitor, dispatcher and polling, close the HTTP client and pool in order), structured logging with wallet address and trade hash in messages, a "silent too long" watchdog that sends a message to the `TEAM_USER_IDS` members if the monitor has completed no successful poll cycle for N minutes, and a periodic summary log line (wallets watched, trades stored, alerts sent, failures). Make sure one slow API call cannot block the Telegram handlers (everything is async; calls have timeouts).
 
-**Done when:** pulling the network for 2 minutes and restoring it makes the bot recover without a restart, trades made during the gap still alert (the cursor and overlap cover them), and the admin gets a watchdog message during the outage.
+**Done when:** pulling the network for 2 minutes and restoring it makes the bot recover without a restart, trades made during the gap still alert (the cursor and overlap cover them), and team members get a watchdog message during the outage.
 
 ### 11: `deploy`
 **Why:** run it on the VPS with the laptop off.
 
 **Proposal prompt:**
-> Add a `Dockerfile` (python slim, uv or pip install from the lockfile, non-root user, `CMD python main.py`), `.dockerignore` (including `.venv/`, `.env`, `tests/`), a `docker-compose.yml` for the bot service attached to the same external Docker network as PgBouncer, `restart: unless-stopped`, `env_file: .env`, and `DB_HOST=pgbouncer`, `DB_PORT=6432`. Add `deploy.sh`: `set -euo pipefail`, `git pull --ff-only`, `docker compose build`, `docker compose up -d --no-deps bot`, then tail the last 20 log lines. Add a short `docs/deploy.md` with the order for schema changes: push the database repo, migrate on the VPS, update `docs/db-contract.md` in this repo, then deploy.
+> Add a `Dockerfile` (python slim, uv or pip install from the lockfile, non-root user, `CMD python main.py`), `.dockerignore` (including `.venv/`, `.env`, `tests/`), a `docker-compose.yml` for the bot service attached to the external Docker network `alpha1_vps_network` (where PostgreSQL runs), `restart: unless-stopped`, `env_file: .env`, and `DB_HOST=dev1_postgres`, `DB_PORT=5432`. Add `deploy.sh`: `set -euo pipefail`, `git pull --ff-only`, `docker compose build`, `docker compose up -d --no-deps bot`, then tail the last 20 log lines. Add a short `docs/deploy.md` with the order for schema changes: push the database repo, migrate on the VPS, update `docs/db-contract.md` in this repo, then deploy.
 
 **Notes:**
-- The external network name: your access doc's diagram says `alpha1_vps_network`, your other notes say `kairos_vps_network`. Use whichever your database `docker-compose` actually declares (`docker network ls` on the VPS).
+- The external network is `alpha1_vps_network` (explicit `name:` in `production-docker-compose.yaml`).
+- Inside `alpha1_vps_network`, containers reach Postgres at `dev1_postgres:5432` and PgBouncer at `dev1_pgbouncer:5432` (6432 is only the host-published port), so `DB_HOST=pgbouncer` / `DB_PORT=6432` there is wrong. The bot uses Postgres directly until PgBouncer is added.
 - The VPS database stack runs from its own clone of the database repo; the bot never needs those files.
 - If the bot repo is private, the VPS needs read access to it (a deploy key).
 
 **Done when:** the container runs on the VPS, `/start` answers, a tracked wallet's trade alerts arrive, and `docker compose restart bot` loses nothing.
+
+### 14 (later): `subscriptions-and-payments`  *(after the MVP)*
+**Why:** the free limits (15 team / 8 everyone else) are a placeholder; paying users will get a higher limit.
+
+**Proposal prompt:** to be written after the MVP. Expected scope: a tiers table (public, team, paid) replaces `Settings.wallet_limit()`, a database trigger enforces it, and a payment flow upgrades a user to paid.
 
 ### 12: `onchain-source`  *(optional, after v1.0 is stable)*
 **Why:** polling has a latency floor and rate limits; reading chain events removes both, at the cost of an RPC provider and ABI work.
@@ -433,15 +423,15 @@ PM_BASE_URL=https://data-api.polymarket.com/v2
 
 ## 8. MVP acceptance checklist
 
-- [ ] A stranger gets "You are not authorized to use it." for messages and button presses
-- [ ] Each whitelisted user can track up to `MAX_WALLETS_PER_USER` (6); the 7th is refused; changing the limit is a one-line `.env` edit (tiers come later)
+- [ ] Any Telegram user can `/start`, is registered and sees the privacy note; nobody is rejected
+- [ ] Team members (`TEAM_USER_IDS`) can track up to 15 wallets and everyone else up to 8; the next one is refused; changing a limit is a one-line `.env` edit (tiers and subscriptions come later)
 - [ ] Tracking a wallet never replays its history
 - [ ] A new trade reaches every tracker once (rare duplicate after a crash accepted)
 - [ ] `/positions` matches Polymarket's own view and is cached
 - [ ] `SELECT * FROM telegram.v_user_wallets` shows usernames next to wallets
 - [ ] Bot survives a 2-minute network loss and a container restart
 - [ ] No secrets in either git repo
-- [ ] Runs on the VPS through PgBouncer, with the laptop off
+- [ ] Runs on the VPS directly against PostgreSQL (PgBouncer later), with the laptop off
 
 ## 9. Appendix: API probe script (not yet run; the PROBE answers come from it)
 
@@ -479,20 +469,20 @@ asyncio.run(main(sys.argv[1]))
 | Order | Change | Size |
 |---|---|---|
 | 1 | 00 foundation | S |
-| 2 | 03 whitelist and /start (no database needed) | S |
-| 3 | 01a minimal bot tables (scratch database first) | S |
-| 4 | 02 db layer (Database, UserRepository, WalletRepository) | M |
+| 2 | 01a minimal bot tables (scratch database first) | S |
+| 3 | 02 db layer (Database, UserRepository, WalletRepository) | M |
+| 4 | 03 start and registration | S |
 | 5 | 04 wallet commands | M |
 | 6 | 05 client and probe | M |
 | 7 | 01b alert tables (database repo) | M |
 | 8 | 06 trade detector (adds TradeRepository, CursorRepository) | L |
 | 9 | 07 alert dispatcher (adds OutboxRepository) | M |
 | 10 | 08 positions | M |
-| 11 | 09 settings and admin | S |
+| 11 | 09 settings | S |
 | 12 | 10 reliability | M |
 | 13 | 11 deploy | M |
 | 14 | 12 on-chain source (optional) | L |
-| later | wallet tiers (5 / 12) with a database trigger, then 13 add the database submodule (after PostgreSQL is finished) | M |
+| later | 14 subscriptions and payments (tiers table public / team / paid, database trigger), then 13 add the database submodule (after PostgreSQL is finished) | M |
 
-The bot needs only two tables to start (01a). The alert tables (01b) are needed before change 06. Changes 03 and 05 can run in parallel on different branches, because neither depends on the other; everything else is sequential. Change 03 comes before 02 on purpose: it only reads `ALLOWED_USER_IDS` from `.env`, so it needs no database.
+The bot needs only two tables to start (01a). The alert tables (01b) are needed before change 06. Changes 03 and 05 can run in parallel on different branches, because neither depends on the other; everything else is sequential. Change 03 comes after 02 because `/start` registers the user through `UserRepository`.
  
