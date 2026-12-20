@@ -120,6 +120,11 @@ The pytest and probe commands will work once change 00 has created `tests\` and 
 - Never mix code and openspec/.claude files in one commit.
 - Never push. Max pushes.
 
+### Working with Max
+- Max is learning as we build. After each task group (and after any code change), explain the new code step by step: what each part does, why it's designed that way, and which alternative was rejected and why. Use plain language and short code excerpts.
+- Then give Max one small exercise to try before he commits (for example: change one value and predict what a test will do, or write one extra assert). Keep it under 5 minutes, and say how to undo it (`git restore <file>`).
+- Don't move on to the next task group until Max says he has committed.
+
 ## Skills: use ONLY when I name them in the task
 - pydantic-models-py: settings class and Polymarket API models
 - postgresql: schema design (database repo work only; docs/PLAN.md and
