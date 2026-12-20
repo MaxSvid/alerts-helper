@@ -1,9 +1,15 @@
-`config.py` - uses frozen=True on the dataclass so settings can't be mutated at runtime, repr=False to keep secrets out of logs, collects all errors before raising SettingsError, removed accepts environ: Mapping[str, str] so it's easy to unit-test with a plain dict.
+# PolyPings
 
-`logging_setup.py` - httpx logs every HTTP request at INFO. The bot polls every few seconds, so show these libraries only when something goes wrong (WARNING and above).
+Telegram bot that sends alerts when tracked Polymarket wallets trade.
 
-txt```def setup_logging(level: int = logging.INFO) -> None```
-A function, so main.py can call it at the right moment: after loading .env, before anything else logs.
-level=logging.INFO is the minimum importance to show. The levels, from least to most important:
+## Run locally
 
-`main.py`
+```powershell
+uv sync
+Copy-Item .env.example .env   # then fill in the values
+```
+
+```powershell
+uv run python scripts/clean.py --dry-run
+```
+Running --dry-run first is a good habit. You see the list, and then you run the same command without the flag.
