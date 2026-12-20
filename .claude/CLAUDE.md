@@ -83,7 +83,7 @@ Rules that span several files:
 - **Secrets:** settings come from `.env`, which is never committed (it is git-ignored: `git check-ignore -v .env` names the rule, and `git ls-files` must never list it). `.env.example` holds empty values or placeholders. Never use `git add -f`.
 - **Wallet limit:** `TEAM_MAX_WALLETS` (default 15) for team members, `MAX_WALLETS_PER_USER` (default 8) for everyone else, both in `.env` and free; read through `Settings.wallet_limit()`. Tiers and paid subscriptions come after the MVP.
 - **Access:** open to everyone, no whitelist and no rejection message. `TEAM_USER_IDS` (the owner and 3 teammates) only decides the higher wallet limit. `/start` registers any user and shows a short privacy note.
-- **Database login:** **`usr_telegram_bot`**, not the `app_telegram_bot` that PLAN.md names. The roles `grp_owner` and `grp_telegram_write` don't exist, and the login has no connection limit set.
+- **Database login:** **`usr_telegram_bot`**, not the `app_telegram_bot` that the old access doc names (PLAN.md only quotes it). The roles `grp_owner` and `grp_telegram_write` don't exist, and the login has no connection limit set.
 - **Connection:**
   - Locally: SSH tunnel to the VPS, `DB_HOST=127.0.0.1`, `DB_PORT=15432` (`.env.example` keeps 5432 as the generic default).
   - In Docker on the VPS: join network **`alpha1_vps_network`** and use `DB_HOST=dev1_postgres`, `DB_PORT=5432`. (PgBouncer is `dev1_pgbouncer:5432` inside the network; 6432 is only its host-published port.)
