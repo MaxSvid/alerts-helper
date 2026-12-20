@@ -33,7 +33,7 @@ Per CLAUDE.md: for every file created, explain in plain language what it does an
 
 ## 4. Integration check
 
-- [ ] 4.1 Clean-checkout test: `git clone` the repo into a new temp folder outside the project, write a dummy `.env` there from `.env.example` with fake values, run `uv sync` and `uv run python main.py`, and verify it prints the settings with exit code 0 (commit the work on the branch first, since a clone only sees committed files)
+- [x] 4.1 Clean-checkout test: `git clone` the repo into a new temp folder outside the project, write a dummy `.env` there from `.env.example` with fake values, run `uv sync` and `uv run python main.py`, and verify it prints the settings with exit code 0 (commit the work on the branch first, since a clone only sees committed files)
 - [x] 4.2 Verify `git ls-files` never lists `.env`, `git status` does not show it, and `uv run pytest` is green for the whole repo
 - [x] 4.3 Run `openspec validate change-00-src-layout --strict` and verify it passes
 
