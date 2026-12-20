@@ -7,7 +7,7 @@ Defines how the bot reads its configuration from the environment and `.env`, fai
 ## ADDED Requirements
 
 ### Requirement: Required settings must be present
-The bot SHALL refuse to start when any of `BOT_TOKEN`, `ALLOWED_USER_IDS`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` or `DB_PASSWORD` is missing or empty, and the error SHALL name every missing variable.
+The bot SHALL refuse to start when any of `BOT_TOKEN`, `TEAM_USER_IDS`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` or `DB_PASSWORD` is missing or empty, and the error SHALL name every missing variable.
 
 #### Scenario: One variable missing
 - **WHEN** `BOT_TOKEN` is not set and all other required variables are set
@@ -18,26 +18,37 @@ The bot SHALL refuse to start when any of `BOT_TOKEN`, `ALLOWED_USER_IDS`, `DB_H
 - **THEN** the single error message names both
 
 ### Requirement: Optional settings have defaults
-The bot SHALL use `POLL_SECONDS` = 5, `PM_BASE_URL` = `https://data-api.polymarket.com/v2` and `MAX_WALLETS_PER_USER` = 6 when those variables are not set.
+The bot SHALL use `POLL_SECONDS` = 5, `PM_BASE_URL` = `https://data-api.polymarket.com/v2` and `MAX_WALLETS_PER_USER` = 8 and `TEAM_MAX_WALLETS` = 15 when those variables are not set.
 
 #### Scenario: Defaults applied
 - **WHEN** only the required variables are set
-- **THEN** the loaded settings have the three default values
+- **THEN** the loaded settings have the four default values
 
 #### Scenario: Override from the environment
 - **WHEN** `MAX_WALLETS_PER_USER` is set to `8`
 - **THEN** the loaded settings use 8
 
-### Requirement: Whitelist is parsed into numeric IDs
-`ALLOWED_USER_IDS` SHALL be read as a comma-separated list of integers and exposed as a set of integers; a value that is not a list of integers SHALL be rejected at startup with a clear message.
+### Requirement: Team IDs are parsed into numeric IDs
+`TEAM_USER_IDS` SHALL be read as a comma-separated list of integers and exposed as a set of integers; a value that is not a list of integers SHALL be rejected at startup with a clear message. The bot is open to everyone: this list only decides who gets the higher wallet limit.
 
 #### Scenario: Valid list
-- **WHEN** `ALLOWED_USER_IDS` is `111, 222`
+- **WHEN** `TEAM_USER_IDS` is `111, 222`
 - **THEN** the settings contain exactly the IDs 111 and 222
 
 #### Scenario: Invalid entry
-- **WHEN** `ALLOWED_USER_IDS` is `111,abc`
-- **THEN** startup fails with an error that names `ALLOWED_USER_IDS`
+- **WHEN** `TEAM_USER_IDS` is `111,abc`
+- **THEN** startup fails with an error that names `TEAM_USER_IDS`
+
+### Requirement: Wallet limit depends on team membership
+`Settings.wallet_limit(telegram_id)` SHALL return `TEAM_MAX_WALLETS` for an ID in `TEAM_USER_IDS` and `MAX_WALLETS_PER_USER` for any other ID.
+
+#### Scenario: Team member
+- **WHEN** the ID is in `TEAM_USER_IDS` and `TEAM_MAX_WALLETS` is 15
+- **THEN** `wallet_limit` returns 15
+
+#### Scenario: Everyone else
+- **WHEN** the ID is not in `TEAM_USER_IDS` and `MAX_WALLETS_PER_USER` is 8
+- **THEN** `wallet_limit` returns 8
 
 ### Requirement: Secrets never appear in printed settings
 The bot token and the database password SHALL NOT appear in the text produced when the settings are printed or logged.

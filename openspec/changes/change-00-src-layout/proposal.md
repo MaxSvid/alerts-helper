@@ -2,19 +2,19 @@
 
 ## Why
 
-The repo has dependencies installed but no importable code: `pyproject.toml` has no build system, so `uv sync` never installs our own package, and `main.py` is still the "Hello" stub. Every later change (database layer, bot, monitor) needs an importable `alerts` package and one validated `Settings` object, so this must exist first.
+The repo has dependencies installed but no importable code: `pyproject.toml` has no build system, so `uv sync` never installs our own package, and `main.py` is still the "Hello" stub. Every later change (database layer, bot, monitor) needs an importable `polypings` package and one validated `Settings` object, so this must exist first.
 
 ## What Changes
 
-- Add a hatchling `[build-system]` to `pyproject.toml` and `[tool.hatch.build.targets.wheel] packages = ["src/alerts"]`. The project name stays `bot-alerts`, which is why the explicit `packages` line is needed.
-- Create the package `src/alerts/` (import name `alerts`) with only `__init__.py`, `config.py` and `logging_setup.py`. No empty module folders: each later change creates the folder it needs.
-- `config.py`: a `Settings` dataclass loaded from `.env`. Required: `BOT_TOKEN`, `ALLOWED_USER_IDS` (set of ints), `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`. Defaults: `POLL_SECONDS`, `PM_BASE_URL`, `MAX_WALLETS_PER_USER` (6). Secrets (`bot_token`, `db_password`) use `field(repr=False)`.
+- Rename the project to `polypings` (the project is now called PolyPings; it was `bot-alerts`) and add a hatchling `[build-system]` to `pyproject.toml`. Project name and package folder match, so no explicit `[tool.hatch.build.targets.wheel] packages` line is needed.
+- Create the package `src/polypings/` (import name `polypings`) with only `__init__.py`, `config.py` and `logging_setup.py`. No empty module folders: each later change creates the folder it needs.
+- `config.py`: a `Settings` dataclass loaded from `.env`. Required: `BOT_TOKEN`, `TEAM_USER_IDS` (set of ints; the bot is open to everyone, this list only gets the higher limit), `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`. Defaults: `POLL_SECONDS`, `PM_BASE_URL`, `MAX_WALLETS_PER_USER` (8), `TEAM_MAX_WALLETS` (15). `Settings.wallet_limit(telegram_id)` returns the team or the default limit. Secrets (`bot_token`, `db_password`) use `field(repr=False)`.
 - `logging_setup.py`: a few lines of logging configuration.
 - `main.py`: load settings and print them (no secrets).
 - `.env.example`: drop `BOT_USERNAME`, set `DB_USER=usr_telegram_bot`.
 - `.gitignore`: remove the `[Ss]cripts` line, which currently hides `scripts/probe_api.py` from git.
 - Delete the stray empty `src/database/` folder.
-- Docs: in `docs/PLAN.md` and `docs/UX_SPEC.md`, rename every `kairos_alerts` to `alerts` (`.claude/CLAUDE.md` has none), and change the login name `app_telegram_bot` to `usr_telegram_bot` in `docs/PLAN.md`.
+- Docs: bring `docs/PLAN.md` in line with the current decisions, not only the names. (a) Rename Kairos / `kairos_alerts` / the `alerts` package to PolyPings / `polypings` in `docs/PLAN.md` (title, section 5 tree, root path, change 00 prompt) and `docs/UX_SPEC.md`; database-side names stay (`kairos-database`, schema `telegram`, roles, change 13 repo), and the section 6 "Reality check" and the section 3 PROBE row stay as written because they quote the access doc. (b) Section 0: use `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change`, and add the rule of one git branch per change (`change-NN-<topic>`) merged to `main` through a PR. (c) Section 5: no "empty `__init__.py` files" (each change creates its own folders) and no `.python-version` in the tree. (d) Replace the whole change 00 section with a short pointer to `openspec/changes/change-00-src-layout/` as the source of truth. (e) Login `usr_telegram_bot` in D3 and the `.env.example` block. (f) Change 11 notes: network name is `alpha1_vps_network`, plus a note that inside it containers reach Postgres at `dev1_postgres:5432` and PgBouncer at `dev1_pgbouncer:5432` (6432 is only the host port), so `DB_HOST=pgbouncer` / `DB_PORT=6432` there is wrong. (g) Connection: the bot connects directly to PostgreSQL (port 5432) for now and PgBouncer comes later; update section 1, D4, section 6 "Connection rules" and change 11 to say so. (h) Access: open to everyone, `TEAM_USER_IDS` only decides the higher limit; section 1 scope and MVP checklist, D5, D6, change 03 (start-and-registration), change 09, and a later subscriptions change (see task 3.1). `.claude/CLAUDE.md` gets the same connection decision (direct; local dev uses `DB_PORT=15432` through the tunnel `ssh -N -L 15432:127.0.0.1:5432`, `.env.example` keeps 5432 as the generic default) and the access decision outside the task list.
 - One small test file for settings (missing variable, defaults, no secrets in `repr`).
 
 Out of scope: rewriting git history (the old `.env` commit only had placeholders), `.python-version`, `.claude/RULES.md`, `Application`, database code, any module folder besides the package root.
@@ -22,7 +22,7 @@ Out of scope: rewriting git history (the old `.env` commit only had placeholders
 ## Capabilities
 
 ### New Capabilities
-- `package-layout`: the `alerts` package installs with `uv sync` and imports from `main.py` and tests.
+- `package-layout`: the `polypings` package installs with `uv sync` and imports from `main.py` and tests.
 - `app-settings`: configuration is read from `.env`, validated at startup, and never prints secrets.
 
 ### Modified Capabilities
@@ -31,6 +31,6 @@ Out of scope: rewriting git history (the old `.env` commit only had placeholders
 
 ## Impact
 
-- Files: `pyproject.toml`, `uv.lock` (regenerated by `uv sync`), `main.py`, `.gitignore`, `.env.example`, `docs/PLAN.md`, `.claude/CLAUDE.md`, new `src/alerts/*`, new `tests/test_config.py`; `src/database/` removed.
+- Files: `pyproject.toml`, `uv.lock` (regenerated by `uv sync`), `main.py`, `.gitignore`, `.env.example`, `docs/PLAN.md`, `.claude/CLAUDE.md`, new `src/polypings/*`, new `tests/test_config.py`; `src/database/` removed.
 - Dependencies: none added. hatchling is fetched by uv as a build backend only.
-- Later changes: all imports become `from alerts...`; `docs/PLAN.md` section 5 and the change prompts must match.
+- Later changes: all imports become `from polypings...`; `docs/PLAN.md` section 5 and the change prompts must match.
