@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Project plan: see docs/PLAN.md. The project is called **PolyPings** (project name `polypings`, package `src/polypings/`, import `polypings`). Database-side names keep their old names (`kairos-database`, `alpha1_vps_network`, `usr_telegram_bot`, the PostgreSQL-server repo).
 
-A Telegram bot (aiogram 3) that polls the Polymarket Data API v2 for trades by tracked wallets and sends alerts to whitelisted users. It stores its state in PostgreSQL and connects to it directly (PgBouncer comes later). The database comes from a **separate** repo.
+A Telegram bot (aiogram 3) that polls the Polymarket Data API v2 for trades by tracked wallets and sends alerts to any user (the bot is open to everyone). It stores its state in PostgreSQL and connects to it directly (PgBouncer comes later). The database comes from a **separate** repo.
 
 - **Workflow:** one OpenSpec change at a time, in the PLAN.md section 10 order. The steps are propose, apply, check the change's "Done when", then archive. Don't start a change whose dependencies aren't archived.
 - **PROBE facts:** PLAN.md section 3 marks some facts as PROBE (unconfirmed). If reality differs, update PLAN.md first, then the code.
@@ -48,8 +48,9 @@ Rules that span several files:
 - Using `LISTEN/NOTIFY`, which PgBouncer transaction mode (planned for later) won't support.
 - Passing `options=-c search_path=...` in the connection string, which PgBouncer (planned for later) rejects.
 - Sending `offset` to the v2 API, which returns HTTP 400, or changing filters partway through a cursor walk.
-- Hard-coding the wallet limit. For now every whitelisted user may track
-  `MAX_WALLETS_PER_USER` (default 6) wallets, read from config. Check the
+- Hard-coding the wallet limit. For now the limit comes from
+  `Settings.wallet_limit(telegram_id)`: `TEAM_MAX_WALLETS` (default 15) for
+  `TEAM_USER_IDS`, `MAX_WALLETS_PER_USER` (default 8) for everyone else. Check the
   count and insert in ONE transaction after locking the user row
   (`SELECT ... FOR UPDATE`) so parallel taps can't exceed it. The tiers
   table and a DB trigger replace this later (PLAN.md D6).
@@ -63,7 +64,7 @@ Rules that span several files:
   - The tables are in schema `telegram`, which has no owner and grants the bot nothing.
   - A second schema, `telegram_bot`, is owned by the bot login and is its default search path.
   - Which schema the bot uses is undecided.
-- **`tiers(tier TEXT PK, max_wallets)`:** rows `standard`=5 and `team`=12. There is no `user` tier. The bot does not use this table for now (flat `MAX_WALLETS_PER_USER` limit).
+- **`tiers(tier TEXT PK, max_wallets)`:** rows `standard`=5 and `team`=12. There is no `user` tier. The bot does not use this table for now (limits come from `Settings.wallet_limit()`).
 - **`bot_users` and `wallets`:** the SQL is broken.
   - `bot_users` has two primary keys and no Telegram-ID column.
   - In `wallets`, `address` and `label` have no types.
@@ -80,11 +81,11 @@ Rules that span several files:
 ## Security & Configuration
 
 - **Secrets:** settings come from `.env`, which is never committed (it is git-ignored: `git check-ignore -v .env` names the rule, and `git ls-files` must never list it). `.env.example` holds empty values or placeholders. Never use `git add -f`.
-- **Wallet limit:** `MAX_WALLETS_PER_USER` (default 6) in `.env`: one flat limit for every whitelisted user until tiers return after the database is finished.
-- **Whitelist:** `ALLOWED_USER_IDS` controls access. Strangers get "You are not authorized to use it." for both messages and button presses.
+- **Wallet limit:** `TEAM_MAX_WALLETS` (default 15) for team members, `MAX_WALLETS_PER_USER` (default 8) for everyone else, both in `.env` and free; read through `Settings.wallet_limit()`. Tiers and paid subscriptions come after the MVP.
+- **Access:** open to everyone, no whitelist and no rejection message. `TEAM_USER_IDS` (the owner and 3 teammates) only decides the higher wallet limit. `/start` registers any user and shows a short privacy note.
 - **Database login:** **`usr_telegram_bot`**, not the `app_telegram_bot` that PLAN.md names. The roles `grp_owner` and `grp_telegram_write` don't exist, and the login has no connection limit set.
 - **Connection:**
-  - Locally: SSH tunnel to the VPS, `DB_HOST=127.0.0.1`, `DB_PORT=5432`.
+  - Locally: SSH tunnel to the VPS, `DB_HOST=127.0.0.1`, `DB_PORT=15432` (`.env.example` keeps 5432 as the generic default).
   - In Docker on the VPS: join network **`alpha1_vps_network`** and use `DB_HOST=dev1_postgres`, `DB_PORT=5432`. (PgBouncer is `dev1_pgbouncer:5432` inside the network; 6432 is only its host-published port.)
 - **Database repo bugs to fix before change 01:**
   - Init scripts `01` and `04` hard-code database `my_database`, but `.env.example` uses `appdb`.
@@ -106,7 +107,7 @@ uv run pytest tests\db                                # DB tests (need a scratch
 uv run pytest tests\path\test_x.py::test_name         # single test
 uv run pytest -k "outbox and not slow"                # tests by name
 uv run python scripts\probe_api.py 0xWALLET           # Polymarket API probe (change 05)
-ssh -N -L 5432:127.0.0.1:5432 <vps-host>              # tunnel to the VPS PostgreSQL (keep open)
+ssh -N -L 15432:127.0.0.1:5432 <vps-host>             # tunnel to the VPS PostgreSQL (keep open)
 git -C "D:\PostgreSQL server" rev-parse --short HEAD  # database commit to note in db-contract.md
 ```
 
