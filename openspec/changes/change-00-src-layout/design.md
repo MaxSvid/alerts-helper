@@ -28,10 +28,10 @@ The user chose the PolyPings name. The docs (`docs/PLAN.md`, `docs/UX_SPEC.md`, 
 `load_settings(environ=os.environ)` reads a mapping and returns `Settings`; it never touches `.env` itself. `main.py` calls `python-dotenv`'s `load_dotenv()` first (real environment variables win over `.env`), then `load_settings()`. Tests pass a plain dict, so a developer's real `.env` can never make a "missing variable" test pass by accident. Alternatives considered: pydantic (needs `pydantic-settings` for env loading, an extra dependency); a class with its own loading logic (the project rule says functions for parsing). Secrets use `field(repr=False)`, so the dataclass's built-in `repr` hides them with no masking code.
 
 **4. All errors are collected, then raised once.**
-The loader checks every required variable, builds a list of missing names and raises one `SettingsError` (a plain `Exception` subclass) naming all of them. A bad `ALLOWED_USER_IDS` also raises `SettingsError`. `main.py` catches `SettingsError`, prints the message and exits with code 1, so a missing variable shows a sentence and not a traceback.
+The loader checks every required variable, builds a list of missing names and raises one `SettingsError` (a plain `Exception` subclass) naming all of them. A bad `TEAM_USER_IDS` also raises `SettingsError`. `main.py` catches `SettingsError`, prints the message and exits with code 1, so a missing variable shows a sentence and not a traceback.
 
 **5. Defaults live in code; the example file lists everything.**
-`POLL_SECONDS` (5), `PM_BASE_URL`, `MAX_WALLETS_PER_USER` (6) have defaults in the loader. `.env.example` still lists them so a new developer sees every knob. `POLL_SECONDS` and `MAX_WALLETS_PER_USER` are parsed as ints and a non-integer gives a `SettingsError`. `DB_PORT` is also an int.
+`POLL_SECONDS` (5), `PM_BASE_URL`, `MAX_WALLETS_PER_USER` (8) and `TEAM_MAX_WALLETS` (15) have defaults in the loader. `.env.example` still lists them so a new developer sees every knob. `POLL_SECONDS`, `MAX_WALLETS_PER_USER` and `TEAM_MAX_WALLETS` are parsed as ints and a non-integer gives a `SettingsError`. `DB_PORT` is also an int.
 
 **6. Logging is a five-line `basicConfig`.**
 `logging_setup.py` has one function that sets level and format. No handlers or files yet.
