@@ -20,9 +20,9 @@ VALID = {
 
 def test_valid_env_loads_with_defaults():
     settings = load_settings(VALID)
-    assert settings.db_port == 6543               # text "6543" became a number
-    assert settings.team_user_ids == {111, 222}   # "111,222" became a set of numbers
-    assert settings.poll_seconds == 5             # defaults fill in what's not set
+    assert settings.db_port == 6543  # text "6543" became a number
+    assert settings.team_user_ids == {111, 222}  # "111,222" became a set of numbers
+    assert settings.poll_seconds == 5  # defaults fill in what's not set
     assert settings.max_wallets_per_user == 8
     assert settings.team_max_wallets == 15
 
@@ -32,15 +32,15 @@ def test_all_problems_reported_at_once():
     with pytest.raises(SettingsError) as error:
         load_settings(env)
     message = str(error.value)
-    assert "DB_HOST" in message          # empty counts as missing
-    assert "POLL_SECONDS" in message     # not a number
-    assert "TEAM_USER_IDS" in message    # bad ID list, all in ONE error
+    assert "DB_HOST" in message  # empty counts as missing
+    assert "POLL_SECONDS" in message  # not a number
+    assert "TEAM_USER_IDS" in message  # bad ID list, all in ONE error
 
 
 def test_team_members_get_the_team_limit():
     settings = load_settings(VALID)
-    assert settings.wallet_limit(111) == 15   # on the team
-    assert settings.wallet_limit(999) == 8    # anyone else
+    assert settings.wallet_limit(111) == 15  # on the team
+    assert settings.wallet_limit(999) == 8  # anyone else
 
 
 def test_secrets_never_printed():

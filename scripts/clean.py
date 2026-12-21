@@ -26,10 +26,10 @@ def find_targets(root: Path) -> list[Path]:
         # tells os.walk not to go inside it.
         for name in list(subfolders):
             if name in SKIP_DIRS:
-                subfolders.remove(name)                # protected: don't even look
+                subfolders.remove(name)  # protected: don't even look
             elif name in CACHE_DIRS:
-                targets.append(Path(folder, name))     # delete the whole folder
-                subfolders.remove(name)                # no need to look inside
+                targets.append(Path(folder, name))  # delete the whole folder
+                subfolders.remove(name)  # no need to look inside
         for name in files:
             if name.endswith(CACHE_FILE_ENDINGS):
                 targets.append(Path(folder, name))
@@ -38,8 +38,7 @@ def find_targets(root: Path) -> list[Path]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Delete generated cache files.")
-    parser.add_argument("--dry-run", action="store_true",
-                        help="only show what would be deleted")
+    parser.add_argument("--dry-run", action="store_true", help="only show what would be deleted")
     args = parser.parse_args()
 
     targets = find_targets(PROJECT_ROOT)
@@ -52,9 +51,9 @@ def main() -> None:
         print(f"{action}  {path.relative_to(PROJECT_ROOT)}")
         if not args.dry_run:
             if path.is_dir():
-                shutil.rmtree(path)    # a folder and everything in it
+                shutil.rmtree(path)  # a folder and everything in it
             else:
-                path.unlink()          # a single file
+                path.unlink()  # a single file
 
     verb = "found" if args.dry_run else "removed"
     print(f"{len(targets)} item(s) {verb}.")

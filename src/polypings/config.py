@@ -2,12 +2,13 @@ import os
 from dataclasses import dataclass, field
 
 # Settings that MUST be set. An empty value counts as missing.
-REQUIRED = ("BOT_TOKEN", "TEAM_USER_IDS", "DB_HOST", "DB_PORT",
-            "DB_NAME", "DB_USER", "DB_PASSWORD")
+REQUIRED = ("BOT_TOKEN", "TEAM_USER_IDS", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD")
 
 DEFAULTS = {
-    "POLL_SECONDS": "5", "MAX_WALLETS_PER_USER": "8",   
-    "TEAM_MAX_WALLETS": "15", "PM_BASE_URL": "https://data-api.polymarket.com/v2",
+    "POLL_SECONDS": "5",
+    "MAX_WALLETS_PER_USER": "8",
+    "TEAM_MAX_WALLETS": "15",
+    "PM_BASE_URL": "https://data-api.polymarket.com/v2",
 }
 
 
@@ -17,13 +18,13 @@ class SettingsError(Exception):
 
 @dataclass(frozen=True)  # frozen: no code can change a setting while the bot runs
 class Settings:
-    bot_token: str = field(repr=False)     # secret: never shown by print() or logs
+    bot_token: str = field(repr=False)  # secret: never shown by print() or logs
     team_user_ids: frozenset[int]
     db_host: str
     db_port: int
     db_name: str
     db_user: str
-    db_password: str = field(repr=False)   # secret
+    db_password: str = field(repr=False)  # secret
     poll_seconds: int
     pm_base_url: str
     max_wallets_per_user: int
