@@ -113,6 +113,11 @@ git -C "D:\PostgreSQL server" rev-parse --short HEAD  # database commit to note 
 
 The pytest and probe commands will work once change 00 has created `tests\` and `scripts\`.
 
+### CI
+- Every PR runs `uv run ruff check .`, `uv run ruff format --check .` and `uv run pytest` (`.github/workflows/ci.yml`). Run all three before saying a task group is done.
+- Ruff skips `.claude`, `openspec` and `docs` (see `pyproject.toml`).
+- Don't change `.github/`, the Ruff config or the pytest config without asking Max or team member first.
+
 ### Commit policy
 - Claude MAY commit only: `openspec/**` and `.claude/**`.
 - Claude MUST NOT commit (or `git add`) anything else: `src/`, `tests/`, `scripts/`, `main.py`, `pyproject.toml`, `uv.lock`, `.gitignore`, `.env.example`, `docs/`.
