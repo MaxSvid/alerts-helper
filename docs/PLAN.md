@@ -342,6 +342,8 @@ DB_PASSWORD=
 - [ ] First-seen wallet rule (cursor = now)
 - [ ] 30 s overlap + database dedupe so late-indexed trades are not lost and are never sent twice
 - [ ] Tests with a fake `TradeSource`: new trade queued for each subscriber, replay queues 0, one wallet raising does not stop the loop, a newly tracked wallet does not alert on old trades
+- [ ] (Deferred review finding from change 00) Settings reject zero and negative numbers: a minimum per number, for example `POLL_SECONDS >= 1`
+- [ ] (Deferred review finding from change 00) `main.py` prints config errors to stderr
 
 **Done when:** with a real active test wallet tracked, a trade it places appears as `pending` outbox rows for each tracker within one or two poll cycles of the API showing it; restarting the bot does not re-queue old trades.
 
