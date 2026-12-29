@@ -14,10 +14,12 @@ services:
       - "127.0.0.1:55432:5432"
     volumes:
       - ./init:/docker-entrypoint-initdb.d:ro
-    tmpfs:
-      - /var/lib/postgresql
+      - polypings_db_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]      
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 2s
       timeout: 3s
       retries: 15
+
+volumes:
+  polypings_db_data:
