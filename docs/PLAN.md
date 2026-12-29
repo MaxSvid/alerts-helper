@@ -307,6 +307,9 @@ The source of truth is `openspec/changes/change-01a-minimal-bot-tables/` (propos
 - [ ] Factory builds `Bot` (HTML parse mode) and `Dispatcher`, registers the routers
 - [ ] `/start` registers the user, replies with welcome + privacy note + reply keyboard (Track/Untrack, My wallets, Positions, Notify mode, My plan, Help)
 - [ ] Test with mocked updates: a new user is registered and gets the welcome with the privacy note; a second `/start` does not create a second row
+- [ ] Reminder, inactive users (see "Still to decide" in `docs/db-design.md`): add `bot_users.blocked_at` (timestamptz, nullable; a migration if the database already holds data); set it on `my_chat_member` status `kicked`, clear it on `member` and on `/start`
+- [ ] Later changes reuse it: 06 polls only wallets with at least one follower whose `blocked_at` is NULL; 07 sets it when sending returns 403 Forbidden
+- [ ] Optional, later: daily clean-up of users blocked for 90 days (wallet rows stay)
 
 **Done when:** from a Telegram account that is not in `TEAM_USER_IDS`, `/start` shows the menu and the privacy note, and the user has a row in `bot_users`; nobody gets a rejection.
 

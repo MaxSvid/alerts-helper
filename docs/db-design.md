@@ -64,3 +64,12 @@ plan where they differ.
   tracked_wallets_wallet_fk, tracked_wallets_label_format,
   tracked_wallets_label_unique (unique index),
   tracked_wallets_wallet_id_idx (plain index).
+
+## Still to decide
+- Inactive users (later, change 03; not part of 01a): add
+  bot_users.blocked_at timestamptz NULL. Set it when Telegram sends
+  my_chat_member with status "kicked", or when sending a message returns
+  403 Forbidden. Clear it on status "member" or /start. The poller only
+  polls wallets with at least one follower whose blocked_at is NULL.
+- Optional daily clean-up: delete users blocked for 90 days (ON DELETE
+  CASCADE removes their tracked_wallets). Wallet rows stay.
