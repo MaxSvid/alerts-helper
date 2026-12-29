@@ -66,7 +66,7 @@ Verified by reading the Polymarket docs today:
 | Exact field names of `/v2/trades` and `/v2/positions` items | The docs page I could read was truncated. |
 | Rate limits (requests per second) | Sets the poll interval and concurrency. |
 | Delay between a trade on Polymarket and its appearance in the API | Sets the real "at the moment" latency. |
-| The real schema, columns and login. The database repo (commit `690f684`) has schemas `telegram` and `telegram_bot`, login `usr_telegram_bot`, tiers `standard`=5 / `team`=12 and one `wallets` row per user; the access doc says `app_telegram_bot`, `user_wallets` and `grp_*` roles | Run the three read-only queries on the live database to learn which is true before writing `docs/db-contract.md` (change 01a). |
+| The real schema, columns and login. The database repo (commit `690f684`) has schemas `telegram` and `telegram_bot`, login `usr_telegram_bot`, tiers `standard`=5 / `team`=12 and one `wallets` row per user; the access doc says `app_telegram_bot`, `user_wallets` and `grp_*` roles | Settled: there is no live database. The VPS database will be rebuilt from `db/init/` on `postgres:18` (change 01a). |
 
 Two older notes are now outdated by the v2 API: `/activity` no longer has the ~5,500-row offset cap (it uses cursors and `start`/`end`), and `/positions` now has `start`/`end`. Verify during the probe.
 
@@ -146,7 +146,7 @@ Rules that keep it readable for teammates who do not code:
 
 Your database repo already defines (per `DATABASE_ACCESS.md`): schema **`telegram`**, tables `tiers`, `bot_users`, `wallets`, `user_wallets`, view `watched_wallets`, login `app_telegram_bot` (member of `grp_telegram_write`, up to 15 connections), reached through PgBouncer `:6432`.
 
-> **Reality check (2026-12-15):** the init scripts in the database repo (commit `690f684`) do not match the paragraph above. `bot_users` and `wallets` have broken SQL, there is no `user_wallets` table, the login is `usr_telegram_bot`, and the roles `grp_owner` / `grp_telegram_write` do not exist there. Check the live database before trusting either description (see CLAUDE.md, Data Models).
+> **Reality check (2026-12-15):** the init scripts in the database repo (commit `690f684`) do not match the paragraph above. `bot_users` and `wallets` have broken SQL, there is no `user_wallets` table, the login is `usr_telegram_bot`, and the roles `grp_owner` / `grp_telegram_write` do not exist there. There is no live database: it will be rebuilt from `db/init/` on `postgres:18`, so `docs/db-design.md` replaces both descriptions.
 
 **Changes 01a and 01b write the real column names into `docs/db-contract.md`.** Everything below is a *sketch* adapted from SQL I tested earlier in a sandbox with different table names. Retest it after you adapt it to your real columns.
 
@@ -233,36 +233,37 @@ Why one statement: a crash can never leave a trade stored without its alerts.
 ### 00: `src-layout`
 The source of truth is `openspec/changes/change-00-src-layout/` (proposal, design, specs, tasks). Done when `uv run python main.py` prints the settings without secrets, `git status` never lists `.env`, and a fresh `git clone` followed by `uv sync` and `uv run python main.py` works.
 
-`.env.example`:
+`.env.example` (as of change 01a):
 ```dotenv
+# Telegram
 BOT_TOKEN=
 TEAM_USER_IDS=
+BOT_USERNAME=@
+ADMIN_CONTACT=@
+
+# Wallets setup
 PM_BASE_URL=https://data-api.polymarket.com/v2
-POLL_SECONDS=5
-MAX_WALLETS_PER_USER=8
-TEAM_MAX_WALLETS=15
-DB_HOST=127.0.0.1        # dev: SSH tunnel to the VPS PostgreSQL; in Docker on the VPS: dev1_postgres
-DB_PORT=5432             # direct to PostgreSQL; PgBouncer (6432) comes later
+POLL_SECONDS=
+MAX_WALLETS_PER_USER=
+TEAM_MAX_WALLETS=
+
+# PostgreSQL connection
+DB_HOST=
+DB_PORT=
 DB_NAME=
-DB_USER=usr_telegram_bot
+DB_USER=
 DB_PASSWORD=
 ```
+`config.py` doesn't read `BOT_USERNAME` or `ADMIN_CONTACT` yet; they are for later features. `DB_USER` is `usr_telegram_bot`. Empty optional numbers use the defaults (`POLL_SECONDS` 5, `MAX_WALLETS_PER_USER` 8, `TEAM_MAX_WALLETS` 15). `DB_HOST` is `127.0.0.1` through the SSH tunnel in development and `dev1_postgres` in Docker on the VPS; `DB_PORT` is 5432 direct to PostgreSQL (PgBouncer comes later).
 
-### 01a: `minimal-bot-tables`  *(the SQL is later handed to the separate database repo; the contract doc lives in the bot repo)*
-**Why:** the bot needs two tables to start adding wallets (users and wallets), and the database repo's SQL for them is currently broken. We define what the bot needs, test it on a scratch database, then give the same SQL to the database repo as its fix.
+### 01a: `minimal-bot-tables`  *(the database is later built from these files; the contract doc lives in the bot repo)*
+**Why:** the bot needs its first tables to start adding wallets, and the database repo's SQL for them is broken. There is no live database: the VPS database will be rebuilt from the SQL in `db/init/` on `postgres:18`.
 
-**Proposal prompt:**
-> First record in `docs/db-contract.md` what really exists on the live database, using the three read-only queries from CLAUDE.md (schemas and owners, roles and connection limits, tables). Then describe the minimum the bot needs: `bot_users` (Telegram ID as the key or a unique column, username, notify mode, created_at) and `wallets` (one row per tracked wallet per user: user reference, `address` as lower-case `0x` plus 40 hex with a CHECK constraint, label, created_at, unique per user and address). Write the SQL in `docs/db-minimal-tables.sql`, apply it to a throwaway local PostgreSQL (Docker) and make sure it runs twice without error. Do not touch the live database or the database repo in this change.
+The source of truth is `openspec/changes/change-01a-minimal-bot-tables/` (proposal, design, specs, tasks) and `docs/db-design.md`.
 
-**Tasks:**
-- [ ] Run the three read-only queries on the live database through the SSH tunnel and record the answer (no passwords appear in them)
-- [ ] Start a scratch PostgreSQL locally (Docker) and apply `docs/db-minimal-tables.sql` twice
-- [ ] Write `docs/db-contract.md` (table, column, type, meaning), noting the database repo commit it was compared with (`git -C "D:\PostgreSQL server" rev-parse --short HEAD`)
-- [ ] Hand the SQL to the database repo as its fix (a separate piece of work in that repo)
+**Done when:** `db/init/` applies twice on the local test database; the database itself rejects a bad address and a duplicate follow; the database tests pass; `docs/db-contract.md` matches the test database.
 
-**Done when:** the SQL applies twice on the scratch database; a bad address and a duplicate (same user, same address) are both rejected by the database itself; `docs/db-contract.md` matches the scratch database.
-
-**Ask Claude to explain:** why `CHECK` constraints and `UNIQUE (user, address)` belong in the database even when Python validates too.
+**Ask Claude to explain:** why `CHECK` and unique constraints belong in the database even when Python validates too.
 
 ### 01b: `alert-tables`  *(do before change 06; the SQL is written in the separate database repo)*
 **Why:** the detector and dispatcher store trades and queue alerts, so these tables must exist first.
@@ -271,7 +272,7 @@ DB_PASSWORD=
 > Using the real table and column names in `docs/db-contract.md`, adapt the section 6 SQL into a migration that creates `trade_events`, `alert_outbox`, `wallet_cursors` and a `v_user_wallets` view (username, wallet address, label, tracked-since time). It must run twice without error and be applied to the scratch database first. Test the "store a trade and queue alerts in one statement" query: a replayed trade queues 0 alerts and two users tracking the same wallet get two alerts. Update `docs/db-contract.md`.
 
 **Tasks:**
-- [ ] Adapt the section 6 SQL to the real names (privileges follow what the live database check showed: `SET ROLE grp_owner;` only if that role exists)
+- [ ] Adapt the section 6 SQL to the real names (privileges follow `db/init/01_roles.sql`: run as the role that owns schema `telegram_bot`)
 - [ ] Apply to the scratch database twice; test the one-statement store-and-fan-out query and the outbox claim query (two claims never overlap)
 - [ ] Commit the migration in the **database repo**, then apply it on the VPS through the tunnel with an account that can create tables
 - [ ] Verify as the bot login: it can INSERT into `trade_events` and cannot CREATE TABLE
@@ -289,6 +290,7 @@ DB_PASSWORD=
 
 **Tasks:**
 - [ ] `Database` class; `main.py` opens it and closes it on shutdown
+- [ ] Normalise a label before saving: `" ".join(label.split()) or None`, so tabs and line breaks become single spaces and a blank label is stored as NULL (the database only trims spaces); test it
 - [ ] `UserRepository` and `WalletRepository` with tests: add, duplicate, limit reached (a wallet over `wallet_limit` is refused; team and regular limits differ), parallel adds never exceed the limit, a wallet untracked by one user stays with the other
 
 **Done when:** `uv run pytest tests/db` is green against a scratch database.
