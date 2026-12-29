@@ -254,7 +254,7 @@ DB_PASSWORD=
 ### 01a: `minimal-bot-tables`  *(the database is later built from these files; the contract doc lives in the bot repo)*
 **Why:** the bot needs its first tables to start adding wallets, and the database repo's SQL for them is broken. There is no live database: the VPS database will be rebuilt from the SQL in `db/init/` on `postgres:18`.
 
-The source of truth is `openspec/changes/change-01a-minimal-bot-tables/` (proposal, design, specs, tasks) and `docs/db-design.md`.
+The source of truth is `openspec/changes/archive/2026-12-29-change-01a-minimal-bot-tables/` (proposal, design, specs, tasks) and `docs/db-design.md`.
 
 **Done when:** `db/init/` applies twice on the local test database; the database itself rejects a bad address and a duplicate follow; the database tests pass; `docs/db-contract.md` matches the test database.
 
