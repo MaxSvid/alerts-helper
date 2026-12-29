@@ -32,5 +32,5 @@ After each group: stop, review, the developer commits.
 - [x] 5.1 Write `docs/db-contract.md` (table, column, type, meaning, constraint names, privileges), noting database repo commit `690f684`, that the VPS database will be rebuilt from `db/init/` on `postgres:18`, and the database repo follow-up from `design.md`
 - [x] 5.2 Update `docs/PLAN.md` (the `wallets`/`user_wallets` sketches in section 6; the 01a text is done) and `.claude/CLAUDE.md` (schema is `telegram_bot`; the SQL lives in `db/`)
 - [x] 5.3 Run `openspec validate change-01a-minimal-bot-tables --strict` and the `code-review` skill
-- [ ] 5.4 Archive the change and sync its specs
-- [ ] 5.5 Draft the PR text from the template, listing the database repo follow-up under Follow-ups; the developer pushes and opens the PR
+- [x] 5.4 Archive the change and sync its specs
+- [x] 5.5 Draft the PR text from the template, listing the database repo follow-up under Follow-ups; the developer pushes and opens the PR

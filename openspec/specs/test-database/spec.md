@@ -1,0 +1,40 @@
+# test-database Specification
+
+## Purpose
+
+Gives developers a disposable local PostgreSQL with the bot's schema, so database behaviour is tested without touching any real database.
+
+## Requirements
+
+### Requirement: Local disposable database
+The project SHALL provide a Docker PostgreSQL 18 reachable only at `127.0.0.1:55432`, which builds the roles and tables by itself when started empty and keeps no data after it is removed. Its credentials SHALL come from the git-ignored `db/.env`, with `db/.env.example` committed.
+
+#### Scenario: Fresh start
+- **WHEN** a developer starts the test database
+- **THEN** the three tables exist without any manual step
+
+#### Scenario: Not exposed
+- **WHEN** the published ports are inspected
+- **THEN** only `127.0.0.1:55432` is listed
+
+### Requirement: Scripts can run again
+The role and table scripts SHALL run a second time on the same database without errors and without losing rows.
+
+#### Scenario: Second run
+- **WHEN** both scripts are run again on a database that holds a user
+- **THEN** there is no error and the user is still there
+
+### Requirement: Database tests are safe and optional
+Database tests SHALL connect only to the local test database at `127.0.0.1:55432`, read connection values only from `db/.env` without changing the process environment, never read the root `.env`, leave no rows behind, and be skipped with a stated reason when `db/.env` is missing or that database is not reachable.
+
+#### Scenario: Database not running
+- **WHEN** the whole test suite runs without the test database
+- **THEN** the database tests are reported as skipped and the other tests pass
+
+#### Scenario: Root settings ignored
+- **WHEN** the root `.env` or the process environment points at another database
+- **THEN** the database tests still connect only to the local test database
+
+#### Scenario: Repeated runs
+- **WHEN** the database tests run twice in a row
+- **THEN** both runs pass
