@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Project plan: see docs/PLAN.md. The project is called **PolyPings** (project name `polypings`, package `src/polypings/`, import `polypings`). Database-side names keep their old names (`kairos-database`, `alpha1_vps_network`, `usr_telegram_bot`, the PostgreSQL-server repo).
 
-A Telegram bot (aiogram 3) that polls the Polymarket Data API v2 for trades by tracked wallets and sends alerts to any user (the bot is open to everyone). It stores its state in PostgreSQL and connects to it directly (PgBouncer comes later). The database comes from a **separate** repo.
+A Telegram bot (aiogram 3) that polls the Polymarket Data API v2 for trades by tracked wallets and sends alerts to any user (the bot is open to everyone). It stores its state in PostgreSQL and connects to it directly (PgBouncer comes later). Its SQL lives in `db/` in this repo; the VPS database will be rebuilt from it.
 
 - **Workflow:** one OpenSpec change at a time, in the PLAN.md section 10 order. The steps are propose, apply, check the change's "Done when", then archive. Don't start a change whose dependencies aren't archived.
 - **PROBE facts:** PLAN.md section 3 marks some facts as PROBE (unconfirmed). If reality differs, update PLAN.md first, then the code.
@@ -30,7 +30,7 @@ Rules that span several files:
 - **psycopg 3, direct connection to PostgreSQL:**
   - Create one `AsyncConnectionPool` per process with `open=False` and `dict_row`, and at most 8–10 connections.
   - PgBouncer comes later; when it's added, set `prepare_threshold=None` and switch `DB_PORT` to 6432.
-  - Use fully qualified `<schema>.<table>` names in SQL.
+  - Use fully qualified `telegram_bot.<table>` names in the bot's SQL.
 - **Polymarket Data API v2** (checked against the docs and `/v2/openapi.json` on 2026-12-15):
   - **Base URL:** `https://data-api.polymarket.com/v2`, no auth. v1 was retired on 2026-11-02.
   - **Pagination:** cursor only. Responses look like `{data, pagination: {limit, offset, has_more, next_cursor}}`. Follow `next_cursor` until it is `null`, and resend identical filters on every page.
@@ -55,44 +55,28 @@ Rules that span several files:
   (`SELECT ... FOR UPDATE`) so parallel taps can't exceed it. The tiers
   table and a DB trigger replace this later (PLAN.md D6).
 - Inventing column names. Take them from `docs/db-contract.md`; the SQL in PLAN.md section 6 is only a sketch.
-- Writing schema SQL in this repo. It belongs in the database repo.
+- Writing schema SQL anywhere but `db/init/`.
 
 ## Data Models
 
-**Database repo:** `D:\PostgreSQL server` (GitHub `MaxSvid/PostgreSQL-server`), checked at commit `690f684`. Read it, but don't edit it from here. The schema lives in `database/init/*.sql`, and no migrations exist yet. It **differs from PLAN.md**:
-- **Schemas:**
-  - The tables are in schema `telegram`, which has no owner and grants the bot nothing.
-  - A second schema, `telegram_bot`, is owned by the bot login and is its default search path.
-  - Which schema the bot uses is undecided.
-- **`tiers(tier TEXT PK, max_wallets)`:** rows `standard`=5 and `team`=12. There is no `user` tier. The bot does not use this table for now (limits come from `Settings.wallet_limit()`).
-- **`bot_users` and `wallets`:** the SQL is broken.
-  - `bot_users` has two primary keys and no Telegram-ID column.
-  - In `wallets`, `address` and `label` have no types.
-- **No shared wallet list:** `wallets` holds one row per user (`user_id` FK). There is no `user_wallets` table and no `watched_wallets` view.
-- **Planned alert tables** (change 01, not created yet): `trade_events`, `alert_outbox`, `wallet_cursors`, and a `v_user_wallets` view. Draft SQL is in PLAN.md section 6.
-- **Wallet addresses** are stored as `0x` + 40 lowercase hex.
+**Database:** PostgreSQL 18, schema **`telegram_bot`**. The SQL lives in `db/init/`; names, constraints and privileges are in `docs/db-contract.md`, reasons in `docs/db-design.md`. There is no live database: the VPS one will be rebuilt from `db/init/`.
+- **Tables:** `bot_users` (key `telegram_id`), `wallets` (one shared row per address), `tracked_wallets` (who follows what, with the user's label).
+- **Planned alert tables** (change 01b): `trade_events`, `alert_outbox`, `wallet_cursors`, `v_user_wallets`. Sketch in PLAN.md section 6.
+- **Database repo** (`D:\PostgreSQL server`, checked at `690f684`): read it, don't edit it from here. Its table SQL does not run; it is to take `db/init/` over (follow-up in `docs/db-contract.md`).
 
 **Polymarket `/v2/activity` items:** `proxy_wallet`, `timestamp`, `condition_id`, `type`, `size`, `usdc_size`, `transaction_hash`, `price`, `token_id`, `side`, `outcome_index`, `title`, `slug`, `event_slug`, `outcome`.
 
 **Polymarket `/v2/positions` items:** `current_size`, `avg_price`, `current_price`, `current_value`, `total_cost_usdc`, `unrealized_pnl`, `title`, `outcome`, `redeemable`, `mergeable`. `status` defaults to `OPEN`, and the sort defaults to `CURRENT_VALUE`.
-
-`docs/db-contract.md` (change 01) can't be written until the database repo is fixed.
 
 ## Security & Configuration
 
 - **Secrets:** settings come from `.env`, which is never committed (it is git-ignored: `git check-ignore -v .env` names the rule, and `git ls-files` must never list it). `.env.example` holds empty values or placeholders. Never use `git add -f`.
 - **Wallet limit:** `TEAM_MAX_WALLETS` (default 15) for team members, `MAX_WALLETS_PER_USER` (default 8) for everyone else, both in `.env` and free; read through `Settings.wallet_limit()`. Tiers and paid subscriptions come after the MVP.
 - **Access:** open to everyone, no whitelist and no rejection message. `TEAM_USER_IDS` (the owner and 3 teammates) only decides the higher wallet limit. `/start` registers any user and shows a short privacy note.
-- **Database login:** **`usr_telegram_bot`**, not the `app_telegram_bot` that the old access doc names (PLAN.md only quotes it). The roles `grp_owner` and `grp_telegram_write` don't exist, and the login has no connection limit set.
+- **Database login:** **`usr_telegram_bot`** (row rights only, no structure changes). The owner of the schema is whoever runs `db/init/`.
 - **Connection:**
-  - Locally: SSH tunnel to the VPS, `DB_HOST=127.0.0.1`, `DB_PORT=15432` (`.env.example` keeps 5432 as the generic default).
+  - Locally: the Docker test database (`db/docker-compose.test.yml`), `DB_HOST=127.0.0.1`, `DB_PORT=55432`, not the SSH tunnel. Its credentials are in `db/.env` (never read, print or commit it). Data is gone after `down`.
   - In Docker on the VPS: join network **`alpha1_vps_network`** and use `DB_HOST=dev1_postgres`, `DB_PORT=5432`. (PgBouncer is `dev1_pgbouncer:5432` inside the network; 6432 is only its host-published port.)
-- **Database repo bugs to fix before change 01:**
-  - Init scripts `01` and `04` hard-code database `my_database`, but `.env.example` uses `appdb`.
-  - `04` has invalid `PASSWORD:` syntax.
-  - `pgbouncer.ini`'s `auth_query` calls `public.pgbouncer_auth_lookup`, but the function created is `pgbouncer.get_auth`.
-  - The password variable `APP_TELEGRAM_BOT_PASSWORD` is never passed to the container.
-  - The `proxies` table lands in `public`.
 - **`pyproject.toml`:** no build-system yet, which the `src/` layout needs (change 00). Dependencies were installed with `uv add` (aiogram, psycopg[binary,pool], httpx, python-dotenv; dev: pytest, pytest-asyncio).
 
 ## Commands & Scripts
@@ -103,12 +87,12 @@ Windows PowerShell, Python 3.13 managed with uv:
 uv sync                                               # install dependencies
 uv run python main.py                                 # run the bot
 uv run pytest                                         # all tests
-uv run pytest tests\db                                # DB tests (need a scratch database)
+uv run pytest tests\db                                # DB tests (skipped unless the test database is up)
 uv run pytest tests\path\test_x.py::test_name         # single test
 uv run pytest -k "outbox and not slow"                # tests by name
 uv run python scripts\probe_api.py 0xWALLET           # Polymarket API probe (change 05)
-ssh -N -L 15432:127.0.0.1:5432 <vps-host>             # tunnel to the VPS PostgreSQL (keep open)
-git -C "D:\PostgreSQL server" rev-parse --short HEAD  # database commit to note in db-contract.md
+docker compose -f db/docker-compose.test.yml up -d --wait  # start the test database
+docker compose -f db/docker-compose.test.yml down           # stop it (deletes its data)
 ```
 
 The pytest and probe commands will work once change 00 has created `tests\` and `scripts\`.
@@ -126,6 +110,7 @@ The pytest and probe commands will work once change 00 has created `tests\` and 
 - Never push. Max pushes.
 
 ### Working with Max
+- Never edit README.md; Team writes it. Suggest changes in chat instead.
 - Max is learning as we build. After each task group (and after any code change), explain the new code step by step: what each part does, why it's designed that way, and which alternative was rejected and why. Use plain language and short code excerpts.
 - Then give Max one small exercise to try before he commits (for example: change one value and predict what a test will do, or write one extra assert). Keep it under 5 minutes, and say how to undo it (`git restore <file>`).
 - Don't move on to the next task group until Max says he has committed.
