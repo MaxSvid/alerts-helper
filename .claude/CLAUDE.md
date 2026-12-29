@@ -75,7 +75,7 @@ Rules that span several files:
 - **Access:** open to everyone, no whitelist and no rejection message. `TEAM_USER_IDS` (the owner and 3 teammates) only decides the higher wallet limit. `/start` registers any user and shows a short privacy note.
 - **Database login:** **`usr_telegram_bot`** (row rights only, no structure changes). The owner of the schema is whoever runs `db/init/`.
 - **Connection:**
-  - Locally: the Docker test database (`db/docker-compose.test.yml`), `DB_HOST=127.0.0.1`, `DB_PORT=55432`, not the SSH tunnel. Its credentials are in `db/.env` (never read, print or commit it). Data is gone after `down`.
+  - Locally: the Docker test database (`db/docker-compose.test.yml`), `DB_HOST=127.0.0.1`, `DB_PORT=55432`, not the SSH tunnel. Its credentials are in `db/.env` (never read, print or commit it). Data is kept in a named volume and survives `stop` and `down`. Use `down -v` (deletes all local data) after editing `db/init/*.sql` or the values in `db/.env`, or after a failed first start: the init files run only when the volume is empty.
   - In Docker on the VPS: join network **`alpha1_vps_network`** and use `DB_HOST=dev1_postgres`, `DB_PORT=5432`. (PgBouncer is `dev1_pgbouncer:5432` inside the network; 6432 is only its host-published port.)
 - **`pyproject.toml`:** no build-system yet, which the `src/` layout needs (change 00). Dependencies were installed with `uv add` (aiogram, psycopg[binary,pool], httpx, python-dotenv; dev: pytest, pytest-asyncio).
 
@@ -92,7 +92,8 @@ uv run pytest tests\path\test_x.py::test_name         # single test
 uv run pytest -k "outbox and not slow"                # tests by name
 uv run python scripts\probe_api.py 0xWALLET           # Polymarket API probe (change 05)
 docker compose -f db/docker-compose.test.yml up -d --wait  # start the test database
-docker compose -f db/docker-compose.test.yml down           # stop it (deletes its data)
+docker compose -f db/docker-compose.test.yml down           # stop it (data is kept)
+docker compose -f db/docker-compose.test.yml down -v        # delete the data; the next up rebuilds from db/init/
 ```
 
 The pytest and probe commands will work once change 00 has created `tests\` and `scripts\`.
