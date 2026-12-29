@@ -2,16 +2,24 @@
 
 ## Purpose
 
-Gives developers a disposable local PostgreSQL with the bot's schema, so database behaviour is tested without touching any real database.
+Gives developers a local, resettable PostgreSQL with the bot's schema, so database behaviour is tested without touching any real database.
 
 ## Requirements
 
 ### Requirement: Local disposable database
-The project SHALL provide a Docker PostgreSQL 18 reachable only at `127.0.0.1:55432`, which builds the roles and tables by itself when started empty and keeps no data after it is removed. Its credentials SHALL come from the git-ignored `db/.env`, with `db/.env.example` committed.
+The project SHALL provide a Docker PostgreSQL 18 reachable only at `127.0.0.1:55432`, which builds the roles and tables by itself when its volume is empty. Its data SHALL be kept in a named Docker volume, so it survives `stop` and `down`; `down -v` removes it. The role and table scripts run only on an empty volume. Its credentials SHALL come from the git-ignored `db/.env`, with `db/.env.example` committed.
 
 #### Scenario: Fresh start
-- **WHEN** a developer starts the test database
+- **WHEN** a developer starts the test database with an empty volume
 - **THEN** the three tables exist without any manual step
+
+#### Scenario: Data kept
+- **WHEN** the database holds a wallet and is stopped or taken down, then started again
+- **THEN** the wallet is still there
+
+#### Scenario: Reset
+- **WHEN** a developer runs `down -v` and starts the database again
+- **THEN** the old data is gone and the tables are built from the current scripts
 
 #### Scenario: Not exposed
 - **WHEN** the published ports are inspected

@@ -73,6 +73,8 @@ It cannot create, alter, drop or truncate tables there. Default privileges apply
 
 ## Changing the tables
 
+The local Docker database keeps its data in a named volume and runs `db/init/` only when that volume is empty. After editing `db/init/`, rebuild it with `docker compose -f db/docker-compose.test.yml down -v`, then `up -d --wait`. This deletes the local data.
+
 The scripts can run twice, but `IF NOT EXISTS` skips a table that already exists and an existing role keeps its password. Once the VPS holds data, a change needs a migration.
 
 ## Database repo follow-up
