@@ -6,7 +6,7 @@ Before this change `db/` and `tests/db/` were empty. `docs/db-design.md` is fina
 
 ## Goals / Non-Goals
 
-**Goals:** the three tables with named constraints, a least-privilege bot login, a one-command local database, tests that prove the rules.
+**Goals:** the three tables with named constraints, a least-privilege bot login, a one-command local database, a few tests for what is not checked by hand (the other rules are checked by hand, see `tasks.md`).
 
 **Non-Goals:** rebuilding the VPS database, changing the database repo, migrations, repositories or other bot code, alert tables, a CI database.
 
@@ -38,7 +38,7 @@ Before this change `db/` and `tests/db/` were empty. `docs/db-design.md` is fina
 
 - [CI skips the database tests, so a broken table file can be merged] → run them locally before the PR and say so in it; adding a PostgreSQL service to `.github/` needs Max's agreement and is a follow-up.
 - [The schema owner differs from the database repo, where the bot owns `telegram_bot`] → record it in `docs/db-contract.md` as something to change when the database repo takes these files.
-- [`DB_USER` is empty in the example, so a new developer has to know the login] → it is `usr_telegram_bot`; say so in the README setup steps (task 5.2).
+- [`DB_USER` is empty in the example, so a new developer has to know the login] → it is `usr_telegram_bot`; `docs/PLAN.md` and `.claude/CLAUDE.md` say so.
 - [There is no live database to compare with] → `docs/db-contract.md` describes what these files build, which is what the VPS database will be rebuilt from.
 - [`IF NOT EXISTS` hides later edits to a table that already exists] → harmless for the test container and the rebuild; changes after the VPS holds data need migrations.
 
