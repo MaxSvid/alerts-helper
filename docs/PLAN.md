@@ -77,7 +77,7 @@ Two older notes are now outdated by the v2 API: `/activity` no longer has the ~5
 ```mermaid
 flowchart LR
     PM["Polymarket Data API v2"] -->|poll every N s| MON["WalletMonitor<br/>(detector)"]
-    MON -->|insert trade + fan-out in ONE statement| DB[("PostgreSQL<br/>schema telegram")]
+    MON -->|insert trade + fan-out in ONE statement| DB[("PostgreSQL<br/>schema telegram_bot")]
     DB -->|claim pending rows| DISP["OutboxDispatcher"]
     DISP -->|send_message| TG["Telegram"]
     USER["Team member"] -->|/track /list /positions| BOT["aiogram handlers"]
@@ -98,7 +98,7 @@ Your project root: `D:\PolyPing Core Projects\PolyPing Bot Alerts`. The package 
 PolyPing Bot Alerts/
 ├─ openspec/                     ← created by `openspec init`
 ├─ docs/
-│   └─ db-contract.md            ← real tables/columns, copied by hand from the separate database repo (change 01)
+│   └─ db-contract.md            ← tables, columns and privileges built by db/init/ (change 01a)
 ├─ scripts/
 │   └─ probe_api.py              ← one-off API probe (change 05)
 ├─ src/polypings/
@@ -144,18 +144,13 @@ Rules that keep it readable for teammates who do not code:
 
 ## 6. Database contract
 
-Your database repo already defines (per `DATABASE_ACCESS.md`): schema **`telegram`**, tables `tiers`, `bot_users`, `wallets`, `user_wallets`, view `watched_wallets`, login `app_telegram_bot` (member of `grp_telegram_write`, up to 15 connections), reached through PgBouncer `:6432`.
+The tables, constraint names and privileges are in `docs/db-contract.md`; the SQL lives in `db/init/`. There is no live database: the VPS database will be rebuilt from those files on `postgres:18`.
 
-> **Reality check (2026-12-15):** the init scripts in the database repo (commit `690f684`) do not match the paragraph above. `bot_users` and `wallets` have broken SQL, there is no `user_wallets` table, the login is `usr_telegram_bot`, and the roles `grp_owner` / `grp_telegram_write` do not exist there. There is no live database: it will be rebuilt from `db/init/` on `postgres:18`, so `docs/db-design.md` replaces both descriptions.
-
-**Changes 01a and 01b write the real column names into `docs/db-contract.md`.** Everything below is a *sketch* adapted from SQL I tested earlier in a sandbox with different table names. Retest it after you adapt it to your real columns.
-
-New migrations go in the **database repo**: `migrations/telegram/002_alerts.sql`, starting with `SET ROLE grp_owner;` and `SET search_path = telegram;` so the default privileges give the bot access.
+The alert tables below come with change 01b and are still a *sketch* adapted from SQL I tested earlier in a sandbox with different table names. Retest it after you adapt it.
 
 ```sql
--- migrations/telegram/002_alerts.sql  (sketch: adjust FK targets to the real primary keys)
-SET ROLE grp_owner;
-SET search_path = telegram;
+-- db/init/03_alert_tables.sql  (sketch; run as the owner of schema telegram_bot)
+SET search_path = telegram_bot;
 BEGIN;
 
 CREATE TABLE IF NOT EXISTS trade_events (
@@ -181,13 +176,13 @@ CREATE INDEX IF NOT EXISTS trade_events_wallet_time_idx ON trade_events (wallet_
 CREATE TABLE IF NOT EXISTS alert_outbox (
   id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   event_id   BIGINT      NOT NULL REFERENCES trade_events(id),
-  user_id    BIGINT      NOT NULL REFERENCES bot_users(id),      -- adjust to the real PK
+  telegram_id BIGINT     NOT NULL REFERENCES bot_users(telegram_id) ON DELETE CASCADE,
   status     TEXT        NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sending','sent','failed')),
   attempts   INT         NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   claimed_at TIMESTAMPTZ,
   sent_at    TIMESTAMPTZ,
-  UNIQUE (event_id, user_id)
+  UNIQUE (event_id, telegram_id)
 );
 CREATE INDEX IF NOT EXISTS alert_outbox_open_idx ON alert_outbox (id) WHERE status IN ('pending','sending');
 
@@ -200,7 +195,7 @@ CREATE TABLE IF NOT EXISTS wallet_cursors (
 COMMIT;
 ```
 
-**Store a trade and queue its alerts in one statement** (the pattern I tested; adjust the join to your real `user_wallets` columns):
+**Store a trade and queue its alerts in one statement** (the pattern I tested, rewritten for these table names; retest it):
 
 ```sql
 WITH ins AS (
@@ -211,20 +206,20 @@ WITH ins AS (
   ON CONFLICT DO NOTHING                      -- a trade seen twice inserts nothing
   RETURNING id, wallet_address
 )
-INSERT INTO alert_outbox (event_id, user_id)
-SELECT ins.id, uw.user_id
+INSERT INTO alert_outbox (event_id, telegram_id)
+SELECT ins.id, tw.telegram_id
 FROM ins
-JOIN wallets w       ON w.address = ins.wallet_address        -- adjust names
-JOIN user_wallets uw ON uw.wallet_id = w.id                   -- adjust names
+JOIN wallets w          ON w.address = ins.wallet_address
+JOIN tracked_wallets tw ON tw.wallet_id = w.id
 ON CONFLICT DO NOTHING;
 ```
 Why one statement: a crash can never leave a trade stored without its alerts.
 
 **Claim a batch for sending** (tested pattern): `UPDATE alert_outbox SET status='sending', attempts=attempts+1, claimed_at=now() WHERE id IN (SELECT id FROM alert_outbox WHERE status='pending' ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED) RETURNING ...`. `SKIP LOCKED` means two dispatchers never take the same row.
 
-**Limits and "who tracks what"** (change 01a for now, tiers later): the limit comes from `Settings.wallet_limit(telegram_id)` (`TEAM_MAX_WALLETS` 15 for team members, `MAX_WALLETS_PER_USER` 8 for everyone else, both from `.env`). `WalletRepository.add` runs in ONE transaction: lock the user's row with `SELECT ... FOR UPDATE`, count the user's wallets, insert only if the count is below the limit, and return the `limit` result code otherwise. The lock makes two simultaneous `/track` commands queue up, so both cannot pass the count (the same pattern as the trigger I tested earlier, where 20 parallel inserts against a limit of 5 let exactly 5 through). A view `v_user_wallets` joins username, wallet address, label and tracked-since time. **Later**, after PostgreSQL is finished: move the check into a trigger driven by a tiers table (public, team, paid) so no future script can bypass it, and add tier and limit to the view.
+**Limits and "who tracks what"** (change 02 for now, tiers later): the limit comes from `Settings.wallet_limit(telegram_id)` (`TEAM_MAX_WALLETS` 15 for team members, `MAX_WALLETS_PER_USER` 8 for everyone else, both from `.env`). `WalletRepository.add` runs in ONE transaction: lock the user's row with `SELECT ... FOR UPDATE`, count the user's rows in `tracked_wallets`, insert only if the count is below the limit, and return the `limit` result code otherwise. The lock makes two simultaneous `/track` commands queue up, so both cannot pass the count (the same pattern as the trigger I tested earlier, where 20 parallel inserts against a limit of 5 let exactly 5 through). A view `v_user_wallets` joins username, wallet address, label and tracked-since time. **Later**, after PostgreSQL is finished: move the check into a trigger driven by a tiers table (public, team, paid) so no future script can bypass it, and add tier and limit to the view.
 
-**Connection rules:** the bot connects directly to PostgreSQL for now (port 5432; locally through the SSH tunnel). PgBouncer comes later; when it is added, switch to its port, pass `prepare_threshold=None` to the pool (otherwise repeated queries fail with `DuplicatePreparedStatement`) and never send `options=-c search_path=...` (PgBouncer rejects it). Always use fully-qualified `<schema>.<table>` names. Keep the pool at most 10 connections.
+**Connection rules:** the bot connects directly to PostgreSQL for now (port 5432 on the VPS; local development uses the Docker test database on `127.0.0.1:55432`). PgBouncer comes later; when it is added, switch to its port, pass `prepare_threshold=None` to the pool (otherwise repeated queries fail with `DuplicatePreparedStatement`) and never send `options=-c search_path=...` (PgBouncer rejects it). Always use fully-qualified `<schema>.<table>` names. Keep the pool at most 10 connections.
 
 ---
 
@@ -254,7 +249,7 @@ DB_NAME=
 DB_USER=
 DB_PASSWORD=
 ```
-`config.py` doesn't read `BOT_USERNAME` or `ADMIN_CONTACT` yet; they are for later features. `DB_USER` is `usr_telegram_bot`. Empty optional numbers use the defaults (`POLL_SECONDS` 5, `MAX_WALLETS_PER_USER` 8, `TEAM_MAX_WALLETS` 15). `DB_HOST` is `127.0.0.1` through the SSH tunnel in development and `dev1_postgres` in Docker on the VPS; `DB_PORT` is 5432 direct to PostgreSQL (PgBouncer comes later).
+`config.py` doesn't read `BOT_USERNAME` or `ADMIN_CONTACT` yet; they are for later features. `DB_USER` is `usr_telegram_bot`. Empty optional numbers use the defaults (`POLL_SECONDS` 5, `MAX_WALLETS_PER_USER` 8, `TEAM_MAX_WALLETS` 15). In local development `DB_HOST=127.0.0.1` and `DB_PORT=55432` (the Docker test database, not the SSH tunnel); in Docker on the VPS `DB_HOST=dev1_postgres` and `DB_PORT=5432` (PgBouncer comes later).
 
 ### 01a: `minimal-bot-tables`  *(the database is later built from these files; the contract doc lives in the bot repo)*
 **Why:** the bot needs its first tables to start adding wallets, and the database repo's SQL for them is broken. There is no live database: the VPS database will be rebuilt from the SQL in `db/init/` on `postgres:18`.
@@ -265,35 +260,35 @@ The source of truth is `openspec/changes/change-01a-minimal-bot-tables/` (propos
 
 **Ask Claude to explain:** why `CHECK` and unique constraints belong in the database even when Python validates too.
 
-### 01b: `alert-tables`  *(do before change 06; the SQL is written in the separate database repo)*
+### 01b: `alert-tables`  *(do before change 06; the SQL lives in `db/init/`)*
 **Why:** the detector and dispatcher store trades and queue alerts, so these tables must exist first.
 
 **Proposal prompt:**
-> Using the real table and column names in `docs/db-contract.md`, adapt the section 6 SQL into a migration that creates `trade_events`, `alert_outbox`, `wallet_cursors` and a `v_user_wallets` view (username, wallet address, label, tracked-since time). It must run twice without error and be applied to the scratch database first. Test the "store a trade and queue alerts in one statement" query: a replayed trade queues 0 alerts and two users tracking the same wallet get two alerts. Update `docs/db-contract.md`.
+> Using the real table and column names in `docs/db-contract.md`, adapt the section 6 SQL into `db/init/03_alert_tables.sql`, which creates `trade_events`, `alert_outbox`, `wallet_cursors` and a `v_user_wallets` view (username, wallet address, label, tracked-since time). It must run twice without error and be applied to the test database first. Test the "store a trade and queue alerts in one statement" query: a replayed trade queues 0 alerts and two users tracking the same wallet get two alerts. Update `docs/db-contract.md`.
 
 **Tasks:**
 - [ ] Adapt the section 6 SQL to the real names (privileges follow `db/init/01_roles.sql`: run as the role that owns schema `telegram_bot`)
-- [ ] Apply to the scratch database twice; test the one-statement store-and-fan-out query and the outbox claim query (two claims never overlap)
-- [ ] Commit the migration in the **database repo**, then apply it on the VPS through the tunnel with an account that can create tables
+- [ ] Apply to the test database twice; test the one-statement store-and-fan-out query and the outbox claim query (two claims never overlap)
+- [ ] If the VPS database already holds data by then, apply the new file there as the role that owns schema `telegram_bot`
 - [ ] Verify as the bot login: it can INSERT into `trade_events` and cannot CREATE TABLE
-- [ ] Update `docs/db-contract.md` with the new tables, noting the database repo commit
+- [ ] Update `docs/db-contract.md` with the new tables
 
-**Done when:** the tests above pass and `SELECT * FROM <schema>.v_user_wallets` shows usernames next to wallets.
+**Done when:** the tests above pass and `SELECT * FROM telegram_bot.v_user_wallets` shows usernames next to wallets.
 
-**Ask Claude to explain:** why `SET ROLE` matters for privileges on new tables (if the owner role exists); what `FOR UPDATE SKIP LOCKED` prevents.
+**Ask Claude to explain:** why new tables must be created by the role that set the default privileges; what `FOR UPDATE SKIP LOCKED` prevents.
 
 ### 02: `db-layer`
 **Why:** one place owns the connection pool and every SQL statement; the rest of the app never touches SQL.
 
 **Proposal prompt:**
-> Add `db/database.py` with a `Database` class that owns a psycopg_pool.AsyncConnectionPool (min 1, max 8, `open=False`, `dict_row`; `prepare_threshold=None` is added when PgBouncer comes later) built from Settings, with `async open()`, `async close()` and `connection()`. Add repository classes in `db/repositories/`: `UserRepository` (upsert user by telegram_id and refresh username) and `WalletRepository` (add, remove, list for a user; list distinct watched addresses). `add` runs in ONE transaction: lock the user's row with `SELECT ... FOR UPDATE`, count the user's wallets, insert only if the count is below `Settings.wallet_limit(telegram_id)`, otherwise return a `limit` result; a duplicate returns `duplicate`. `TradeRepository`, `OutboxRepository` and `CursorRepository` are added later (changes 06 and 07), once change 01b has created their tables. SQL uses `%s` / named placeholders and the table names from `docs/db-contract.md`. Add tests that run against a local scratch database directly.
+> Add `db/database.py` with a `Database` class that owns a psycopg_pool.AsyncConnectionPool (min 1, max 8, `open=False`, `dict_row`; `prepare_threshold=None` is added when PgBouncer comes later) built from Settings, with `async open()`, `async close()` and `connection()`. Add repository classes in `db/repositories/`: `UserRepository` (upsert user by telegram_id and refresh username) and `WalletRepository` (add, remove, list for a user; list distinct watched addresses). `add` runs in ONE transaction: lock the user's row with `SELECT ... FOR UPDATE`, count the user's wallets, insert only if the count is below `Settings.wallet_limit(telegram_id)`, otherwise return a `limit` result; a duplicate returns `duplicate`. `TradeRepository`, `OutboxRepository` and `CursorRepository` are added later (changes 06 and 07), once change 01b has created their tables. SQL uses `%s` / named placeholders and the table names from `docs/db-contract.md`. Add tests that run against the local test database directly.
 
 **Tasks:**
 - [ ] `Database` class; `main.py` opens it and closes it on shutdown
 - [ ] Normalise a label before saving: `" ".join(label.split()) or None`, so tabs and line breaks become single spaces and a blank label is stored as NULL (the database only trims spaces); test it
 - [ ] `UserRepository` and `WalletRepository` with tests: add, duplicate, limit reached (a wallet over `wallet_limit` is refused; team and regular limits differ), parallel adds never exceed the limit, a wallet untracked by one user stays with the other
 
-**Done when:** `uv run pytest tests/db` is green against a scratch database.
+**Done when:** `uv run pytest tests/db` is green against the test database.
 
 **Ask Claude to explain:** what a connection pool is and why the pool is created once per process; `ON CONFLICT` vs "select then insert".
 
@@ -435,7 +430,7 @@ The source of truth is `openspec/changes/change-01a-minimal-bot-tables/` (propos
 - [ ] Tracking a wallet never replays its history
 - [ ] A new trade reaches every tracker once (rare duplicate after a crash accepted)
 - [ ] `/positions` matches Polymarket's own view and is cached
-- [ ] `SELECT * FROM telegram.v_user_wallets` shows usernames next to wallets
+- [ ] `SELECT * FROM telegram_bot.v_user_wallets` shows usernames next to wallets
 - [ ] Bot survives a 2-minute network loss and a container restart
 - [ ] No secrets in either git repo
 - [ ] Runs on the VPS directly against PostgreSQL (PgBouncer later), with the laptop off
@@ -476,12 +471,12 @@ asyncio.run(main(sys.argv[1]))
 | Order | Change | Size |
 |---|---|---|
 | 1 | 00 foundation | S |
-| 2 | 01a minimal bot tables (scratch database first) | S |
+| 2 | 01a minimal bot tables (test database) | S |
 | 3 | 02 db layer (Database, UserRepository, WalletRepository) | M |
 | 4 | 03 start and registration | S |
 | 5 | 04 wallet commands | M |
 | 6 | 05 client and probe | M |
-| 7 | 01b alert tables (database repo) | M |
+| 7 | 01b alert tables (`db/init/`) | M |
 | 8 | 06 trade detector (adds TradeRepository, CursorRepository) | L |
 | 9 | 07 alert dispatcher (adds OutboxRepository) | M |
 | 10 | 08 positions | M |
