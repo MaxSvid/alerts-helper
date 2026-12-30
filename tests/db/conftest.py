@@ -1,13 +1,27 @@
+import asyncio
 from pathlib import Path
 
 import psycopg
 import pytest
+import pytest_asyncio
 from dotenv import dotenv_values
+
+from polypings.config import load_settings
+from polypings.db.database import Database
 
 # The test database's settings: only db/.env, never the root .env.
 ENV_FILE = Path(__file__).resolve().parents[2] / "db" / ".env"
 HOST = "127.0.0.1"
 PORT = 55432
+
+# fake values the repository tests use. Only these rows are ever deleted.
+TEST_USERS = [9000000001, 9000000002]
+TEST_ADDRESS_PREFIX = "0x" + "f" * 32
+
+
+# psycopg needs the selector event loop, also in tests.
+def pytest_asyncio_loop_factories(config, item):
+    return {"selector": asyncio.SelectorEventLoop}
 
 
 def _settings() -> dict:
@@ -32,6 +46,17 @@ def _connect(user_key: str, password_key: str) -> psycopg.Connection:
         pytest.skip(f"test database not reachable: {error}")
 
 
+# remove anything the repository tests created, and nothing else.
+def _delete_test_rows() -> None:
+    with _connect("BOT_DB_USER", "BOT_DB_PASSWORD") as conn:
+        conn.execute(
+            "DELETE FROM telegram_bot.bot_users WHERE telegram_id = ANY(%s)", (TEST_USERS,)
+        )
+        conn.execute(
+            "DELETE FROM telegram_bot.wallets WHERE address LIKE %s", (TEST_ADDRESS_PREFIX + "%",)
+        )
+
+
 @pytest.fixture
 def bot_db():
     """A connection as the bot. Everything a test does is rolled back."""
@@ -54,3 +79,28 @@ def owner_db():
 def bot_user() -> str:
     """The bot's username from db/.env."""
     return _settings()["BOT_DB_USER"]
+
+
+# the real Database class, for repository tests. Cleans up before and after.
+@pytest_asyncio.fixture
+async def database():
+    _delete_test_rows()
+    env = _settings()
+    settings = load_settings(
+        {
+            "BOT_TOKEN": "test-token",
+            "TEAM_USER_IDS": "9000000001",
+            "DB_HOST": HOST,
+            "DB_PORT": str(PORT),
+            "DB_NAME": env["POSTGRES_DB"],
+            "DB_USER": env["BOT_DB_USER"],
+            "DB_PASSWORD": env["BOT_DB_PASSWORD"],
+        }
+    )
+    db = Database(settings)
+    await db.open()
+    try:
+        yield db
+    finally:
+        await db.close()
+        _delete_test_rows()
