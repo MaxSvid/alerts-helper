@@ -9,8 +9,8 @@ The developer writes the code and tests; Claude explains each concept first and 
 
 ## 2. UserRepository and async test setup
 
-- [ ] 2.1 `tests/db/conftest.py`: selector loop factory hook, an async `database` fixture built from `db/.env` only, and cleanup of the fake rows before and after (design 3, 9); verify with one async test that runs `SELECT 1` through the pool
-- [ ] 2.2 `db/repositories/users.py` with `UserRepository.upsert(telegram_id, username)`; verify tests: a new user is stored, a second save updates the username (also to none) and leaves one row
+- [x] 2.1 `tests/db/conftest.py`: selector loop factory hook, an async `database` fixture built from `db/.env` only, and cleanup of the fake rows before and after (design 3, 9); verify with one async test that runs `SELECT 1` through the pool
+- [x] 2.2 `db/repositories/users.py` with `UserRepository.upsert(telegram_id, username)`; verify tests: a new user is stored, a second save updates the username (also to none) and leaves one row
 
 ## 3. WalletRepository.add
 
