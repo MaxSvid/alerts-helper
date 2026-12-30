@@ -21,7 +21,7 @@ Not in this change: address validation and `bad_address` (04), handlers and serv
 - `user-wallet-storage`: what happens when users are stored and when they follow, unfollow and list wallets.
 
 ### Modified Capabilities
-- `app-settings`: a successful startup now also needs a reachable database.
+- `app-settings`: a successful startup now needs a reachable database, and no longer prints the settings.
 - `test-database`: tests commit and clean up, and must not skip in the CI database job.
 
 ## Impact

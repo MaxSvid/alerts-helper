@@ -1,13 +1,19 @@
 # Spec Delta
 
-## MODIFIED Requirements
+## REMOVED Requirements
 
 ### Requirement: Startup shows the loaded settings
-Running the entry script SHALL print the loaded non-secret settings and exit successfully when the configuration is valid and the database can be reached.
+**Reason**: The entry script no longer prints the settings; it reports the database connection instead.
+**Migration**: See "Startup reports whether it can run".
+
+## ADDED Requirements
+
+### Requirement: Startup reports whether it can run
+Running the entry script SHALL exit successfully and log the database host and port when the configuration is valid and the database can be reached. It SHALL NOT print the settings.
 
 #### Scenario: Valid configuration
 - **WHEN** `main.py` runs with a complete `.env` and a reachable database
-- **THEN** it prints the settings without secrets and exits with code 0
+- **THEN** it logs that it connected and exits with code 0
 
 #### Scenario: Invalid configuration
 - **WHEN** `main.py` runs with a required variable missing
