@@ -1,6 +1,6 @@
 # PolyPings Bot: Build Plan (for OpenSpec)
 
-Telegram bot that watches Polymarket wallets and sends each tracked wallet's new trades to the users who track it, using aiogram 3, psycopg 3 (async pool), the Polymarket Data API v2 and the existing, **separate** `kairos-database` (PostgreSQL; the bot connects directly for now, PgBouncer comes later). The database repo is not linked to the bot repo yet; it can be added as a git submodule once PostgreSQL is finished (change 13).
+Telegram bot that watches Polymarket wallets and sends each tracked wallet's new trades to the users who track it, using aiogram 3, psycopg 3 (async pool), the Polymarket Data API v2 and PostgreSQL (the bot connects directly for now, PgBouncer comes later). The schema lives in this repo: `db/init/` is its source of truth (since change 01a). The PostgreSQL-server repo will own the production server (compose, backups, firewall) and apply `db/init/` to it (change 13).
 
 ## 0. How to use this file
 
@@ -23,7 +23,7 @@ Telegram bot that watches Polymarket wallets and sends each tracked wallet's new
 - You can see in the database which username tracks which wallet.
 - Runs 24/7 in Docker on the VPS, talking directly to PostgreSQL (PgBouncer comes later).
 
-**Not in MVP:** wallet tiers (public / team / paid) and the database trigger that enforces them, subscriptions and payments (section 7 change 14), PgBouncer, the database submodule (change 13), historical backfill and PnL, wallet scoring, Hyperliquid, web dashboard, on-chain listener (kept as an optional later change, section 7 change 12).
+**Not in MVP:** wallet tiers (public / team / paid) and the database trigger that enforces them, subscriptions and payments (section 7 change 14), PgBouncer, historical backfill and PnL, wallet scoring, Hyperliquid, web dashboard, on-chain listener (kept as an optional later change, section 7 change 12).
 
 ---
 
@@ -32,8 +32,8 @@ Telegram bot that watches Polymarket wallets and sends each tracked wallet's new
 | # | Decision | Why |
 |---|---|---|
 | D1 | **Detect trades by polling the Data API v2** (`/v2/activity`) behind a `TradeSource` interface | It is the API you asked to use, needs no RPC provider, and is far simpler. The on-chain listener decided earlier needs the V2 exchange ABI and addresses, which I could not confirm. The interface lets you add the on-chain source later without touching the rest. Trade-off: latency equals your poll interval (default 5 s per cycle), and rate limits are unknown (PROBE). |
-| D2 | **Database stays a separate repo for now; no submodule yet** | You are still building PostgreSQL, so its files change often, and a submodule would add a two-commit routine on every change. The bot only needs the database at runtime (a direct connection for now, PgBouncer later), not its files. The bot's knowledge of the tables lives in `docs/db-contract.md`, copied by hand from the database repo. When PostgreSQL is finished, add the submodule (change 13) to pin the schema version. |
-| D3 | **One database login (`usr_telegram_bot`) for the whole bot process** | The database repo defines this login (your access doc calls it `app_telegram_bot`). Splitting the bot and the detector into two logins is possible later but is premature complexity for one process. |
+| D2 | **The schema lives in this repo; the PostgreSQL-server repo runs the production server** | `db/init/` is the source of truth (since change 01a), so the schema changes in the same PR as the code that needs it, and `docs/db-contract.md` describes what those files build. The PostgreSQL-server repo will own compose, backups and the firewall, and apply `db/init/`. No git submodule: neither a second schema copy nor a pointer to keep in step. |
+| D3 | **One database login (`usr_telegram_bot`) for the whole bot process** | `db/init/01_roles.sql` creates this login (your access doc calls it `app_telegram_bot`). Splitting the bot and the detector into two logins is possible later but is premature complexity for one process. |
 | D4 | **Outbox table for alerts**: detector writes "send X to user Y", dispatcher sends | A crash between "trade seen" and "message sent" loses nothing. At-least-once delivery (a rare duplicate after a crash is accepted). `LISTEN/NOTIFY` is avoided because PgBouncer transaction mode (planned for later) will not support it. The bot connects directly to PostgreSQL for now. |
 | D5 | **Open access; `TEAM_USER_IDS` only decides the higher limit** | The bot is for everyone, so no whitelist and no rejection message. The team list (the owner and 3 teammates) is read from `.env` and only affects the wallet limit. |
 | D6 | **Limits come from `Settings.wallet_limit(telegram_id)`**: `TEAM_MAX_WALLETS` (default 15) for team members, `MAX_WALLETS_PER_USER` (default 8) for everyone else; later a tiers table (public, team, paid) replaces it | Free for now, so a config value is enough. The limit is checked in the same transaction as the insert, after locking the user row, so two quick taps cannot exceed it. When tiers arrive, the `tiers` table and a database trigger replace this check, so no future script can bypass it. |
@@ -97,6 +97,9 @@ Your project root: `D:\PolyPing Core Projects\PolyPing Bot Alerts`. The package 
 ```
 PolyPing Bot Alerts/
 ├─ openspec/                     ← created by `openspec init`
+├─ db/                           ← SQL and Docker, no Python
+│   ├─ docker-compose.test.yml   ← local test database
+│   └─ init/                     ← the schema, source of truth (change 01a)
 ├─ docs/
 │   └─ db-contract.md            ← tables, columns and privileges built by db/init/ (change 01a)
 ├─ scripts/
@@ -129,11 +132,14 @@ PolyPing Bot Alerts/
 │       ├─ keyboards.py
 │       └─ formatters.py         ← format_alert, format_positions (plain functions)
 ├─ tests/
+│   └─ db/                       ← database tests (need the test database)
 ├─ main.py                       ← asyncio.run(Application().run())
 ├─ .env                          ← NEVER committed
 ├─ .env.example
 ├─ .gitignore  pyproject.toml  uv.lock  README.md
 ```
+
+The two `db` folders differ: root `db/` is SQL and Docker, `src/polypings/db/` is the Python that talks to the database.
 
 Rules that keep it readable for teammates who do not code:
 - One file = one job. A handler never contains SQL; a repository never calls Telegram.
@@ -146,7 +152,9 @@ Rules that keep it readable for teammates who do not code:
 
 The tables, constraint names and privileges are in `docs/db-contract.md`; the SQL lives in `db/init/`. There is no live database: the VPS database will be rebuilt from those files on `postgres:18`.
 
-The alert tables below come with change 01b and are still a *sketch* adapted from SQL I tested earlier in a sandbox with different table names. Retest it after you adapt it.
+The alert tables below come with change 01b and are still a *sketch* adapted from SQL I tested earlier in a sandbox with different table names. Retest it after you adapt it. The sketch keys `trade_events` and `wallet_cursors` by wallet address; change 01b keys both by `wallets.id` instead.
+
+**Migrations:** `db/init/` only builds an empty database. Migrations need their own change before the bot is deployed with real data.
 
 ```sql
 -- db/init/03_alert_tables.sql  (sketch; run as the owner of schema telegram_bot)
@@ -217,16 +225,16 @@ Why one statement: a crash can never leave a trade stored without its alerts.
 
 **Claim a batch for sending** (tested pattern): `UPDATE alert_outbox SET status='sending', attempts=attempts+1, claimed_at=now() WHERE id IN (SELECT id FROM alert_outbox WHERE status='pending' ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED) RETURNING ...`. `SKIP LOCKED` means two dispatchers never take the same row.
 
-**Limits and "who tracks what"** (change 02 for now, tiers later): the limit comes from `Settings.wallet_limit(telegram_id)` (`TEAM_MAX_WALLETS` 15 for team members, `MAX_WALLETS_PER_USER` 8 for everyone else, both from `.env`). `WalletRepository.add` runs in ONE transaction: lock the user's row with `SELECT ... FOR UPDATE`, count the user's rows in `tracked_wallets`, insert only if the count is below the limit, and return the `limit` result code otherwise. The lock makes two simultaneous `/track` commands queue up, so both cannot pass the count (the same pattern as the trigger I tested earlier, where 20 parallel inserts against a limit of 5 let exactly 5 through). A view `v_user_wallets` joins username, wallet address, label and tracked-since time. **Later**, after PostgreSQL is finished: move the check into a trigger driven by a tiers table (public, team, paid) so no future script can bypass it, and add tier and limit to the view.
+**Limits and "who tracks what"** (change 02 for now, tiers later): the limit comes from `Settings.wallet_limit(telegram_id)` (`TEAM_MAX_WALLETS` 15 for team members, `MAX_WALLETS_PER_USER` 8 for everyone else, both from `.env`). `WalletRepository.add` runs in ONE transaction: lock the user's row with `SELECT ... FOR UPDATE`, count the user's rows in `tracked_wallets`, insert (into `wallets` if the address is new, then into `tracked_wallets`) only if the count is below the limit, and return the `limit` result code otherwise. The lock makes two simultaneous `/track` commands queue up, so both cannot pass the count (the same pattern as the trigger I tested earlier, where 20 parallel inserts against a limit of 5 let exactly 5 through). A view `v_user_wallets` joins username, wallet address, label and tracked-since time. **Later**, after PostgreSQL is finished: move the check into a trigger driven by a tiers table (public, team, paid) so no future script can bypass it, and add tier and limit to the view.
 
-**Connection rules:** the bot connects directly to PostgreSQL for now (port 5432 on the VPS; local development uses the Docker test database on `127.0.0.1:55432`). PgBouncer comes later; when it is added, switch to its port, pass `prepare_threshold=None` to the pool (otherwise repeated queries fail with `DuplicatePreparedStatement`) and never send `options=-c search_path=...` (PgBouncer rejects it). Always use fully-qualified `<schema>.<table>` names. Keep the pool at most 10 connections.
+**Connection rules:** the bot connects directly to PostgreSQL for now (port 5432 on the VPS; local development uses the Docker test database on `127.0.0.1:55432`). PgBouncer comes later; when it is added, switch to its port, pass `prepare_threshold=None` to the pool (otherwise repeated queries fail with `DuplicatePreparedStatement`) and never send `options=-c search_path=...` (PgBouncer rejects it). The bot's Python code always uses fully-qualified `<schema>.<table>` names. Keep the pool at most 10 connections.
 
 ---
 
 ## 7. The changes (one OpenSpec change each)
 
 ### 00: `src-layout`
-The source of truth is `openspec/changes/change-00-src-layout/` (proposal, design, specs, tasks). Done when `uv run python main.py` prints the settings without secrets, `git status` never lists `.env`, and a fresh `git clone` followed by `uv sync` and `uv run python main.py` works.
+The source of truth is `openspec/changes/archive/2026-12-24-change-00-src-layout/` (proposal, design, specs, tasks). Done when `uv run python main.py` prints the settings without secrets, `git status` never lists `.env`, and a fresh `git clone` followed by `uv sync` and `uv run python main.py` works.
 
 `.env.example` (as of change 01a):
 ```dotenv
@@ -264,7 +272,9 @@ The source of truth is `openspec/changes/archive/2026-12-29-change-01a-minimal-b
 **Why:** the detector and dispatcher store trades and queue alerts, so these tables must exist first.
 
 **Proposal prompt:**
-> Using the real table and column names in `docs/db-contract.md`, adapt the section 6 SQL into `db/init/03_alert_tables.sql`, which creates `trade_events`, `alert_outbox`, `wallet_cursors` and a `v_user_wallets` view (username, wallet address, label, tracked-since time). It must run twice without error and be applied to the test database first. Test the "store a trade and queue alerts in one statement" query: a replayed trade queues 0 alerts and two users tracking the same wallet get two alerts. Update `docs/db-contract.md`.
+> Using the real table and column names in `docs/db-contract.md`, adapt the section 6 SQL into `db/init/03_alert_tables.sql`, which creates `trade_events`, `alert_outbox`, `wallet_cursors` and a `v_user_wallets` view (username, wallet address, label, tracked-since time). Key `trade_events` and `wallet_cursors` by `wallets.id` (a `wallet_id` column), not by address. It must run twice without error and be applied to the test database first. Test the "store a trade and queue alerts in one statement" query: a replayed trade queues 0 alerts and two users tracking the same wallet get two alerts. Update `docs/db-contract.md`.
+
+**Note:** key `trade_events` and `wallet_cursors` by `wallets.id`. The fan-out query then joins `tracked_wallets` on `wallet_id` directly.
 
 **Tasks:**
 - [ ] Adapt the section 6 SQL to the real names (privileges follow `db/init/01_roles.sql`: run as the role that owns schema `telegram_bot`)
@@ -281,12 +291,15 @@ The source of truth is `openspec/changes/archive/2026-12-29-change-01a-minimal-b
 **Why:** one place owns the connection pool and every SQL statement; the rest of the app never touches SQL.
 
 **Proposal prompt:**
-> Add `db/database.py` with a `Database` class that owns a psycopg_pool.AsyncConnectionPool (min 1, max 8, `open=False`, `dict_row`; `prepare_threshold=None` is added when PgBouncer comes later) built from Settings, with `async open()`, `async close()` and `connection()`. Add repository classes in `db/repositories/`: `UserRepository` (upsert user by telegram_id and refresh username) and `WalletRepository` (add, remove, list for a user; list distinct watched addresses). `add` runs in ONE transaction: lock the user's row with `SELECT ... FOR UPDATE`, count the user's wallets, insert only if the count is below `Settings.wallet_limit(telegram_id)`, otherwise return a `limit` result; a duplicate returns `duplicate`. `TradeRepository`, `OutboxRepository` and `CursorRepository` are added later (changes 06 and 07), once change 01b has created their tables. SQL uses `%s` / named placeholders and the table names from `docs/db-contract.md`. Add tests that run against the local test database directly.
+> Add `db/database.py` with a `Database` class that owns a psycopg_pool.AsyncConnectionPool (min 1, max 8, `open=False`, `dict_row`; `prepare_threshold=None` is added when PgBouncer comes later) built from Settings, with `async open()`, `async close()` and `connection()`. Add repository classes in `db/repositories/`: `UserRepository` (upsert user by telegram_id and refresh username) and `WalletRepository` (add, remove, list for a user; list distinct watched addresses). `add` runs in ONE transaction: lock the user's row with `SELECT ... FOR UPDATE`, count the user's wallets, and if the count is below `Settings.wallet_limit(telegram_id)` (otherwise return `limit`), insert the address into `wallets` if it's new (`ON CONFLICT (address) DO NOTHING`, then fetch the id), then insert into `tracked_wallets` with `ON CONFLICT (telegram_id, wallet_id) DO NOTHING`; a duplicate returns `duplicate`, and a violation of `tracked_wallets_label_unique` returns `label_taken`. `TradeRepository`, `OutboxRepository` and `CursorRepository` are added later (changes 06 and 07), once change 01b has created their tables. SQL uses `%s` / named placeholders and the table names from `docs/db-contract.md`. Add tests that run against the local test database directly.
 
 **Tasks:**
 - [ ] `Database` class; `main.py` opens it and closes it on shutdown
 - [ ] Normalise a label before saving: `" ".join(label.split()) or None`, so tabs and line breaks become single spaces and a blank label is stored as NULL (the database only trims spaces); test it
 - [ ] `UserRepository` and `WalletRepository` with tests: add, duplicate, limit reached (a wallet over `wallet_limit` is refused; team and regular limits differ), parallel adds never exceed the limit, a wallet untracked by one user stays with the other
+- [ ] `add` returns `label_taken` when the user already uses that label (any letter case), mapped from `tracked_wallets_label_unique`; test it
+- [ ] A `db-test` CI job that starts the test database and runs `tests/db`; in CI the database tests fail, not skip, when the database or its settings are missing (ask Max before changing `.github/`)
+- [ ] Root `.env.example`: `DB_PORT=55432` for local development
 
 **Done when:** `uv run pytest tests/db` is green against the test database.
 
@@ -312,7 +325,11 @@ The source of truth is `openspec/changes/archive/2026-12-29-change-01a-minimal-b
 **Why:** this is how wallets enter the system.
 
 **Proposal prompt:**
-> Add `services/wallet_service.py` (`WalletService`) and `bot/handlers/wallets.py` for `/track <address> [label]`, `/untrack <address>`, `/list`. The service normalises addresses (0x plus 40 hex, lower-cased), calls the repositories (making sure the user's row exists first), and returns a result code: added, duplicate, limit, bad_address, removed, not_tracked. Handlers only parse the command, call the service, and map the result code to a plain-language reply. When one user untracks a wallet another user still tracks, the other user keeps it. `/list` shows labels and addresses, HTML-escaped. If the probe (change 05) shows `user=` needs the proxy wallet, resolve the pasted profile address to the proxy wallet before storing.
+> Add `services/wallet_service.py` (`WalletService`) and `bot/handlers/wallets.py` for `/track <address> [label]`, `/untrack <address>`, `/list`. The service normalises addresses (0x plus 40 hex, lower-cased), calls the repositories (making sure the user's row exists first), and returns a result code: added, duplicate, limit, label_taken, bad_address, removed, not_tracked. Handlers only parse the command, call the service, and map the result code to a plain-language reply. When one user untracks a wallet another user still tracks, the other user keeps it. `/list` shows labels and addresses, HTML-escaped. If the probe (change 05) shows `user=` needs the proxy wallet, resolve the pasted profile address to the proxy wallet before storing.
+
+**Notes:**
+- Decide in this change whether `/untrack` accepts a label as well as an address (`docs/db-design.md` says by either).
+- `wallets.polymarket_name` is filled here or in change 05.
 
 **Done when:** two users track the same wallet; one untracks it and the other still sees it in `/list`; a bad address is rejected; a regular user's 9th wallet is refused with a clear message (limit from `Settings.wallet_limit()`: 8 regular, 15 team) while the other user can still add their own.
 
@@ -321,6 +338,8 @@ The source of truth is `openspec/changes/archive/2026-12-29-change-01a-minimal-b
 
 **Proposal prompt:**
 > First add `scripts/probe_api.py` (see appendix) and record in `docs/api-notes.md` what the real responses look like for one known active wallet: trade type name, whether maker fills appear, item field names for activity, trades and positions, rate-limit headers, and typical delay. Then add `polymarket/client.py` with `PolymarketClient` (one shared `httpx.AsyncClient`, timeout, `async get_activity(user, start, cursor)`, `get_positions(user)`, cursor pagination helper that resends identical filters, retry with exponential backoff and jitter on 5xx and network errors, and on HTTP 429 wait for `Retry-After`), `polymarket/models.py` (`Trade`, `Position` dataclasses with `from_api()` that raise a clear error on missing fields), and `polymarket/source.py` (abstract `TradeSource` with `async fetch_new_trades(address, since) -> list[Trade]`). Write unit tests with a fake HTTP transport using recorded sample responses.
+
+**Note:** `wallets.polymarket_name` is filled in change 04 or here; if change 04 didn't, the probe finds which response carries the profile name.
 
 **Tasks:**
 - [ ] Run the probe on 2 wallets (one very active, one quiet); save the raw JSON samples into `tests/fixtures/`
@@ -383,20 +402,16 @@ The source of truth is `openspec/changes/archive/2026-12-29-change-01a-minimal-b
 **Why:** run it on the VPS with the laptop off.
 
 **Proposal prompt:**
-> Add a `Dockerfile` (python slim, uv or pip install from the lockfile, non-root user, `CMD python main.py`), `.dockerignore` (including `.venv/`, `.env`, `tests/`), a `docker-compose.yml` for the bot service attached to the external Docker network `alpha1_vps_network` (where PostgreSQL runs), `restart: unless-stopped`, `env_file: .env`, and `DB_HOST=dev1_postgres`, `DB_PORT=5432`. Add `deploy.sh`: `set -euo pipefail`, `git pull --ff-only`, `docker compose build`, `docker compose up -d --no-deps bot`, then tail the last 20 log lines. Add a short `docs/deploy.md` with the order for schema changes: push the database repo, migrate on the VPS, update `docs/db-contract.md` in this repo, then deploy.
+> Add a `Dockerfile` (python slim, uv or pip install from the lockfile, non-root user, `CMD python main.py`), `.dockerignore` (including `.venv/`, `.env`, `tests/`), a `docker-compose.yml` for the bot service attached to the external Docker network `alpha1_vps_network` (where PostgreSQL runs), `restart: unless-stopped`, `env_file: .env`, and `DB_HOST=dev1_postgres`, `DB_PORT=5432`. Add `deploy.sh`: `set -euo pipefail`, `git pull --ff-only`, `docker compose build`, `docker compose up -d --no-deps bot`, then tail the last 20 log lines. Add `db/` to `.dockerignore`. Add a short `docs/deploy.md` with the order for schema changes: change `db/init/` (plus a migration once there is real data) and `docs/db-contract.md` in this repo, merge, apply on the VPS from the PostgreSQL-server repo, then deploy.
 
 **Notes:**
 - The external network is `alpha1_vps_network` (explicit `name:` in `production-docker-compose.yaml`).
 - Inside `alpha1_vps_network`, containers reach Postgres at `dev1_postgres:5432` and PgBouncer at `dev1_pgbouncer:5432` (6432 is only the host-published port), so `DB_HOST=pgbouncer` / `DB_PORT=6432` there is wrong. The bot uses Postgres directly until PgBouncer is added.
-- The VPS database stack runs from its own clone of the database repo; the bot never needs those files.
+- The PostgreSQL-server repo runs the VPS database stack and applies this repo's `db/init/` (change 13, needed first). The bot image never needs `db/`.
+- Before deploying with real data, migrations need their own change.
 - If the bot repo is private, the VPS needs read access to it (a deploy key).
 
 **Done when:** the container runs on the VPS, `/start` answers, a tracked wallet's trade alerts arrive, and `docker compose restart bot` loses nothing.
-
-### 14 (later): `subscriptions-and-payments`  *(after the MVP)*
-**Why:** the free limits (15 team / 8 everyone else) are a placeholder; paying users will get a higher limit.
-
-**Proposal prompt:** to be written after the MVP. Expected scope: a tiers table (public, team, paid) replaces `Settings.wallet_limit()`, a database trigger enforces it, and a payment flow upgrades a user to paid.
 
 ### 12: `onchain-source`  *(optional, after v1.0 is stable)*
 **Why:** polling has a latency floor and rate limits; reading chain events removes both, at the cost of an RPC provider and ABI work.
@@ -406,20 +421,18 @@ The source of truth is `openspec/changes/archive/2026-12-29-change-01a-minimal-b
 
 **Done when:** a trade shows up through the chain source before the API source reports it, and both sources produce one alert (the dedupe key must agree between them).
 
-### 13: `add-database-submodule`  *(later, when PostgreSQL is finished)*
-**Why:** once the schema stops changing every day, pinning it in the bot repo records which database version the code expects and puts the migrations next to the code for Claude CLI.
+### 13: `database-repo-applies-db-init`  *(do before change 11; the work is in the PostgreSQL-server repo)*
+**Why:** this repo owns the schema, but the production server needs one owner for compose, backups and the firewall.
 
 **Proposal prompt:**
-> Add the kairos-database repository to this repo as a git submodule at `database/`, following on from the finished PostgreSQL work. Add `database/` to `.dockerignore`. Update `deploy.sh` to run `git submodule update --init --recursive` after `git pull`. Update `docs/db-contract.md` so it states which database commit it matches. Document three rules in `docs/deploy.md`: treat `database/` as read-only from this repo, bump the pointer only after the migration has been applied on the VPS, and never commit inside the VPS copy.
+> In the PostgreSQL-server repo, rebuild the VPS database on `postgres:18` from this bot repo's `db/init/` (no second copy of the table SQL kept by hand), run as one admin role that owns schema `telegram_bot`, with `BOT_DB_USER=usr_telegram_bot` and `BOT_DB_PASSWORD` passed to the container. That repo owns the production compose file, backups and the firewall. See "Database repo follow-up" in `docs/db-contract.md`.
 
-**Tasks:**
-- [ ] Confirm the database repo has no secrets or data dumps (`git ls-files` check)
-- [ ] `git submodule add -b main https://github.com/MaxSvid/PostgreSQL-server.git database`; commit `.gitmodules` and the pointer
-- [ ] `git config --global push.recurseSubmodules check`
-- [ ] Update `.dockerignore`, `deploy.sh`, `docs/deploy.md`
-- [ ] If the repo is private, give the VPS read access to it
+**Done when:** a fresh VPS database is built from `db/init/`, the bot login can connect from `alpha1_vps_network` and cannot create tables, a backup has been restored once as a test, and the database port is not reachable from the internet.
 
-**Done when:** `git clone --recurse-submodules` gives a populated `database/`, the deploy script still works on the VPS, and the bot image does not contain `database/`.
+### 14 (later): `subscriptions-and-payments`  *(after the MVP)*
+**Why:** the free limits (15 team / 8 everyone else) are a placeholder; paying users will get a higher limit.
+
+**Proposal prompt:** to be written after the MVP. Expected scope: a tiers table (public, team, paid) replaces `Settings.wallet_limit()`, a database trigger enforces it, and a payment flow upgrades a user to paid.
 
 ---
 
@@ -482,9 +495,10 @@ asyncio.run(main(sys.argv[1]))
 | 10 | 08 positions | M |
 | 11 | 09 settings | S |
 | 12 | 10 reliability | M |
-| 13 | 11 deploy | M |
-| 14 | 12 on-chain source (optional) | L |
-| later | 14 subscriptions and payments (tiers table public / team / paid, database trigger), then 13 add the database submodule (after PostgreSQL is finished) | M |
+| 13 | 13 the database repo applies `db/init/` | M |
+| 14 | 11 deploy | M |
+| 15 | 12 on-chain source (optional) | L |
+| later | 14 subscriptions and payments (tiers table public / team / paid, database trigger) | M |
 
 The bot needs only two tables to start (01a). The alert tables (01b) are needed before change 06. Changes 03 and 05 can run in parallel on different branches, because neither depends on the other; everything else is sequential. Change 03 comes after 02 because `/start` registers the user through `UserRepository`.
  
