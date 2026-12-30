@@ -22,7 +22,7 @@ Rules that span several files:
 - **One statement for a trade and its alerts.** Storing a trade and queueing its alerts happen in one SQL statement: an `INSERT ... ON CONFLICT DO NOTHING RETURNING` CTE feeds the `alert_outbox` insert. A replayed trade queues 0 alerts.
 - **At-least-once delivery.** The dispatcher claims rows with `FOR UPDATE SKIP LOCKED` and reclaims rows stuck in `sending`. A rare duplicate after a crash is accepted.
 - **Cursors never move backwards.** A newly tracked wallet starts with cursor = now, so its history is never replayed. Each poll re-reads a 30 s overlap, and database dedupe absorbs the repeats.
-- **Layering.** Handlers contain no SQL, and repositories never call Telegram. A handler parses the command, calls one service method and sends one reply. Services return result codes (`added`, `duplicate`, `limit`, `bad_address`, `removed`, `not_tracked`), and the handler maps each code to text.
+- **Layering.** Handlers contain no SQL, and repositories never call Telegram. A handler parses the command, calls one service method and sends one reply. Services return result codes (`added`, `duplicate`, `limit`, `label_taken`, `bad_address`, `removed`, `not_tracked`), and the handler maps each code to text.
 - **Classes vs functions.** Use classes only for things with a lifecycle or state: `Database`, `PolymarketClient`, the monitor, the dispatcher, repositories. Formatting and parsing are plain functions (`bot/formatters.py`).
 
 ## Stack Best Practices
