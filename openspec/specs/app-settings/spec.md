@@ -57,17 +57,6 @@ The bot token and the database password SHALL NOT appear in the text produced wh
 - **WHEN** the settings are converted to text with a bot token of `SECRET-TOKEN` and a password of `SECRET-PASS`
 - **THEN** neither string appears in the text, while non-secret values such as the database host do
 
-### Requirement: Startup shows the loaded settings
-Running the entry script SHALL print the loaded non-secret settings and exit successfully when the configuration is valid.
-
-#### Scenario: Valid configuration
-- **WHEN** `main.py` runs with a complete `.env`
-- **THEN** it prints the settings without secrets and exits with code 0
-
-#### Scenario: Invalid configuration
-- **WHEN** `main.py` runs with a required variable missing
-- **THEN** it exits with a non-zero code and prints the missing-variable message instead of a stack trace
-
 ### Requirement: Example file matches the settings
 `.env.example` SHALL list every setting the bot reads, with empty values for secrets and `DB_USER`. It SHALL also list `BOT_USERNAME` and `ADMIN_CONTACT`, reserved for later features, holding only placeholders; the bot does not read them yet. It SHALL list no other setting that nothing reads.
 
@@ -78,3 +67,14 @@ Running the entry script SHALL print the loaded non-secret settings and exit suc
 #### Scenario: Optional settings left empty
 - **WHEN** the optional settings are empty, as in the example file, and the required ones are set
 - **THEN** the bot uses their defaults
+
+### Requirement: Startup reports whether it can run
+Running the entry script SHALL exit successfully and log the database host and port when the configuration is valid and the database can be reached. It SHALL NOT print the settings.
+
+#### Scenario: Valid configuration
+- **WHEN** `main.py` runs with a complete `.env` and a reachable database
+- **THEN** it logs that it connected and exits with code 0
+
+#### Scenario: Invalid configuration
+- **WHEN** `main.py` runs with a required variable missing
+- **THEN** it exits with a non-zero code and prints the missing-variable message instead of a stack trace

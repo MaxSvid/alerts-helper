@@ -99,3 +99,7 @@ it returns 0: success,
 then close() stops the pool, possibly with a warning about the failed background attempt.
 
 The program claims success while the database was never reachable. That's what wait=True prevents. Without it, in the real bot, you'd only find out on the first Telegram command that touches the database, much later and far more confusing.
+
+## Follow-ups from change 02 review
+- Before deployment: add `check=AsyncConnectionPool.check_connection` to the pool in `database.py`, so dead connections after a database restart are replaced.
+- Add a test: removing the last follower keeps the `wallets` row (design rule: wallet rows are kept).
