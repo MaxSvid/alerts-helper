@@ -53,7 +53,7 @@ class WalletRepository:
                 if row["n"] >= self._settings.wallet_limit(telegram_id):
                     return "limit"
 
-                # 4. Store the wallet once (another user may have added it already), then get its id.
+                # 4. Store the wallet once (another user may have it already), then get its id.
                 await conn.execute(
                     """
                     INSERT INTO telegram_bot.wallets (address) VALUES (%s)

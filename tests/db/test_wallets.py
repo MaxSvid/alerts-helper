@@ -91,6 +91,7 @@ async def test_unknown_user_raises(database, settings):
         await wallets.add(REGULAR, address(1))
     assert await wallet_count(database, address(1)) == 0
 
+
 async def test_label_is_cleaned_before_saving(wallets, database):
     await wallets.add(REGULAR, address(1), "  big \t\n whale ")
     await wallets.add(REGULAR, address(2), "   ")
