@@ -1,8 +1,8 @@
 # Database contract
 
-The names the bot's SQL may use. Built by `db/init/01_roles.sql` and `db/init/02_tables.sql`; the reasons are in `db-design.md`. If this file and the SQL differ, the SQL is right: fix this file.
+The names the bot's SQL may use. Built by `postgres/init/01_roles.sql` and `postgres/init/02_tables.sql`; the reasons are in `db-design.md`. If this file and the SQL differ, the SQL is right: fix this file.
 
-There is no live database yet. The VPS database will be rebuilt from `db/init/` on `postgres:18`. Schema: **`telegram_bot`**.
+There is no live database yet. The VPS database will be rebuilt from `postgres/init/` on `postgres:18`. Schema: **`telegram_bot`**.
 
 ## Tables
 
@@ -60,7 +60,7 @@ The database reports these names when it rejects data, so the bot can choose a r
 
 | Role | Who | Rights |
 |---|---|---|
-| Owner | the user that runs `db/init/` (`POSTGRES_USER` in Docker, a superuser there) | owns schema `telegram_bot` and everything in it |
+| Owner | the user that runs `postgres/init/` (`POSTGRES_USER` in Docker, a superuser there) | owns schema `telegram_bot` and everything in it |
 | Bot | `BOT_DB_USER` (`usr_telegram_bot`) | `LOGIN`; default `search_path = telegram_bot`; the rights below |
 
 The bot has:
@@ -73,10 +73,10 @@ It cannot create, alter, drop or truncate tables there. Default privileges apply
 
 ## Changing the tables
 
-The local Docker database keeps its data in a named volume and runs `db/init/` only when that volume is empty. After editing `db/init/`, rebuild it with `docker compose -f db/docker-compose.test.yml down -v`, then `up -d --wait`. This deletes the local data.
+The local Docker database keeps its data in a named volume and runs `postgres/init/` only when that volume is empty. After editing `postgres/init/`, rebuild it with `docker compose -f postgres/docker-compose.test.yml down -v`, then `up -d --wait`. This deletes the local data.
 
 The scripts can run twice, but `IF NOT EXISTS` skips a table that already exists and an existing role keeps its password. Once the VPS holds data, a change needs a migration.
 
 ## Database repo follow-up
 
-Not part of change 01a. The database repo (compared at commit `690f684`) creates `telegram_bot` owned by the bot login, and its table SQL does not run. It should rebuild the VPS database on `postgres:18` from `db/init/`, run as one admin role that owns schema `telegram_bot`, with `BOT_DB_USER=usr_telegram_bot` and `BOT_DB_PASSWORD` passed to the container.
+Not part of change 01a. The database repo (compared at commit `690f684`) creates `telegram_bot` owned by the bot login, and its table SQL does not run. It should rebuild the VPS database on `postgres:18` from `postgres/init/`, run as one admin role that owns schema `telegram_bot`, with `BOT_DB_USER=usr_telegram_bot` and `BOT_DB_PASSWORD` passed to the container.

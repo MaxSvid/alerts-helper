@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Project plan: see docs/PLAN.md. The project is called **PolyPings** (project name `polypings`, package `src/polypings/`, import `polypings`). Database-side names keep their old names (`kairos-database`, `alpha1_vps_network`, `usr_telegram_bot`, the PostgreSQL-server repo).
 
-A Telegram bot (aiogram 3) that polls the Polymarket Data API v2 for trades by tracked wallets and sends alerts to any user (the bot is open to everyone). It stores its state in PostgreSQL and connects to it directly (PgBouncer comes later). Its SQL lives in `db/` in this repo; the VPS database will be rebuilt from it.
+A Telegram bot (aiogram 3) that polls the Polymarket Data API v2 for trades by tracked wallets and sends alerts to any user (the bot is open to everyone). It stores its state in PostgreSQL and connects to it directly (PgBouncer comes later). Its SQL lives in `postgres/` in this repo; the VPS database will be rebuilt from it.
 
 - **Workflow:** one OpenSpec change at a time, in the PLAN.md section 10 order. The steps are propose, apply, check the change's "Done when", then archive. Don't start a change whose dependencies aren't archived.
 - **PROBE facts:** PLAN.md section 3 marks some facts as PROBE (unconfirmed). If reality differs, update PLAN.md first, then the code.
@@ -55,14 +55,14 @@ Rules that span several files:
   (`SELECT ... FOR UPDATE`) so parallel taps can't exceed it. The tiers
   table and a DB trigger replace this later (PLAN.md D6).
 - Inventing column names. Take them from `docs/db-contract.md`; the SQL in PLAN.md section 6 is only a sketch.
-- Writing schema SQL anywhere but `db/init/`.
+- Writing schema SQL anywhere but `postgres/init/`.
 
 ## Data Models
 
-**Database:** PostgreSQL 18, schema **`telegram_bot`**. The SQL lives in `db/init/`; names, constraints and privileges are in `docs/db-contract.md`, reasons in `docs/db-design.md`. There is no live database: the VPS one will be rebuilt from `db/init/`.
+**Database:** PostgreSQL 18, schema **`telegram_bot`**. The SQL lives in `postgres/init/`; names, constraints and privileges are in `docs/db-contract.md`, reasons in `docs/db-design.md`. There is no live database: the VPS one will be rebuilt from `postgres/init/`.
 - **Tables:** `bot_users` (key `telegram_id`), `wallets` (one shared row per address), `tracked_wallets` (who follows what, with the user's label).
 - **Planned alert tables** (change 01b): `trade_events`, `alert_outbox`, `wallet_cursors`, `v_user_wallets`. Sketch in PLAN.md section 6.
-- **Database repo** (`D:\PostgreSQL server`, checked at `690f684`): read it, don't edit it from here. Its table SQL does not run; it is to take `db/init/` over (follow-up in `docs/db-contract.md`).
+- **Database repo** (`D:\PostgreSQL server`, checked at `690f684`): read it, don't edit it from here. Its table SQL does not run; it is to take `postgres/init/` over (follow-up in `docs/db-contract.md`).
 
 **Polymarket `/v2/activity` items:** `proxy_wallet`, `timestamp`, `condition_id`, `type`, `size`, `usdc_size`, `transaction_hash`, `price`, `token_id`, `side`, `outcome_index`, `title`, `slug`, `event_slug`, `outcome`.
 
@@ -73,9 +73,9 @@ Rules that span several files:
 - **Secrets:** settings come from `.env`, which is never committed (it is git-ignored: `git check-ignore -v .env` names the rule, and `git ls-files` must never list it). `.env.example` holds empty values or placeholders. Never use `git add -f`.
 - **Wallet limit:** `TEAM_MAX_WALLETS` (default 15) for team members, `MAX_WALLETS_PER_USER` (default 8) for everyone else, both in `.env` and free; read through `Settings.wallet_limit()`. Tiers and paid subscriptions come after the MVP.
 - **Access:** open to everyone, no whitelist and no rejection message. `TEAM_USER_IDS` (the owner and 3 teammates) only decides the higher wallet limit. `/start` registers any user and shows a short privacy note.
-- **Database login:** **`usr_telegram_bot`** (row rights only, no structure changes). The owner of the schema is whoever runs `db/init/`.
+- **Database login:** **`usr_telegram_bot`** (row rights only, no structure changes). The owner of the schema is whoever runs `postgres/init/`.
 - **Connection:**
-  - Locally: the Docker test database (`db/docker-compose.test.yml`), `DB_HOST=127.0.0.1`, `DB_PORT=55432`, not the SSH tunnel. Its credentials are in `db/.env` (never read, print or commit it). Data is kept in a named volume and survives `stop` and `down`. Use `down -v` (deletes all local data) after editing `db/init/*.sql` or the values in `db/.env`, or after a failed first start: the init files run only when the volume is empty.
+  - Locally: the Docker test database (`postgres/docker-compose.test.yml`), `DB_HOST=127.0.0.1`, `DB_PORT=55432`, not the SSH tunnel. Its credentials are in `postgres/.env` (never read, print or commit it). Data is kept in a named volume and survives `stop` and `down`. Use `down -v` (deletes all local data) after editing `postgres/init/*.sql` or the values in `postgres/.env`, or after a failed first start: the init files run only when the volume is empty.
   - In Docker on the VPS: join network **`alpha1_vps_network`** and use `DB_HOST=dev1_postgres`, `DB_PORT=5432`. (PgBouncer is `dev1_pgbouncer:5432` inside the network; 6432 is only its host-published port.)
 - **`pyproject.toml`:** no build-system yet, which the `src/` layout needs (change 00). Dependencies were installed with `uv add` (aiogram, psycopg[binary,pool], httpx, python-dotenv; dev: pytest, pytest-asyncio).
 
@@ -91,9 +91,9 @@ uv run pytest tests\db                                # DB tests (skipped unless
 uv run pytest tests\path\test_x.py::test_name         # single test
 uv run pytest -k "outbox and not slow"                # tests by name
 uv run python scripts\probe_api.py 0xWALLET           # Polymarket API probe (change 05)
-docker compose -f db/docker-compose.test.yml up -d --wait  # start the test database
-docker compose -f db/docker-compose.test.yml down           # stop it (data is kept)
-docker compose -f db/docker-compose.test.yml down -v        # delete the data; the next up rebuilds from db/init/
+docker compose -f postgres/docker-compose.test.yml up -d --wait  # start the test database
+docker compose -f postgres/docker-compose.test.yml down           # stop it (data is kept)
+docker compose -f postgres/docker-compose.test.yml down -v        # delete the data; the next up rebuilds from postgres/init/
 ```
 
 The pytest and probe commands will work once change 00 has created `tests\` and `scripts\`.

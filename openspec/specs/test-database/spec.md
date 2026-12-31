@@ -7,7 +7,7 @@ Gives developers a local, resettable PostgreSQL with the bot's schema, so databa
 ## Requirements
 
 ### Requirement: Local disposable database
-The project SHALL provide a Docker PostgreSQL 18 reachable only at `127.0.0.1:55432`, which builds the roles and tables by itself when its volume is empty. Its data SHALL be kept in a named Docker volume, so it survives `stop` and `down`; `down -v` removes it. The role and table scripts run only on an empty volume. Its credentials SHALL come from the git-ignored `db/.env`, with `db/.env.example` committed.
+The project SHALL provide a Docker PostgreSQL 18 reachable only at `127.0.0.1:55432`, which builds the roles and tables by itself when its volume is empty. Its data SHALL be kept in a named Docker volume, so it survives `stop` and `down`; `down -v` removes it. The role and table scripts run only on an empty volume. Its credentials SHALL come from the git-ignored `postgres/.env`, with `postgres/.env.example` committed.
 
 #### Scenario: Fresh start
 - **WHEN** a developer starts the test database with an empty volume
@@ -33,7 +33,7 @@ The role and table scripts SHALL run a second time on the same database without 
 - **THEN** there is no error and the user is still there
 
 ### Requirement: Database tests are safe and optional
-Database tests SHALL connect only to the local test database at `127.0.0.1:55432`, read connection values only from `db/.env` without changing the process environment, never read the root `.env`, leave no rows behind, and be skipped with a stated reason when `db/.env` is missing or that database is not reachable.
+Database tests SHALL connect only to the local test database at `127.0.0.1:55432`, read connection values only from `postgres/.env` without changing the process environment, never read the root `.env`, leave no rows behind, and be skipped with a stated reason when `postgres/.env` is missing or that database is not reachable.
 
 #### Scenario: Database not running
 - **WHEN** the whole test suite runs without the test database

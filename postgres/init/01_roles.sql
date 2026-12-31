@@ -1,4 +1,4 @@
--- Read the bot login from the container's environment (db/.env).
+-- Read the bot login from the container's environment (postgres/.env).
 \getenv bot_user BOT_DB_USER
 \getenv bot_password BOT_DB_PASSWORD
 

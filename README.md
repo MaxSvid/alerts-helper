@@ -18,7 +18,7 @@ Docker compose terminal commands
 
 ```powershell
 # Check which values Compose reads from db/.env (starts nothing)
-docker compose -f db/docker-compose.test.yml config
+docker compose -f postgres/docker-compose.test.yml config
 ```
 
 See this [psql tutorial and cheat sheet](https://tomcam.github.io/postgres/)

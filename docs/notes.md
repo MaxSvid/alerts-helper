@@ -89,3 +89,13 @@ asyncio_default_fixture_loop_scope = "function"
 ### How it connects to CI
 - CI (`.github/workflows/ci.yml`) runs `ruff check .`, `ruff format --check .` and `pytest` on every PR.
 - If all three pass locally, the `lint` and `test` checks will pass on GitHub.
+
+`database.py`
+Without wait=True, open() only starts connecting in the background and returns immediately, without waiting to see whether it worked. So:
+
+open() "succeeds" at once,
+your code logs "connected to the database", which is now false,
+it returns 0: success,
+then close() stops the pool, possibly with a warning about the failed background attempt.
+
+The program claims success while the database was never reachable. That's what wait=True prevents. Without it, in the real bot, you'd only find out on the first Telegram command that touches the database, much later and far more confusing.
