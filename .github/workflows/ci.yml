@@ -76,3 +76,8 @@ jobs:
         run: uv run pytest tests/db -v
         env:
           REQUIRE_TEST_DB: "1"
+
+      # Only runs if a step above failed: shows why the database broke.
+      - name: Database logs
+        if: failure()
+        run: docker compose -f postgres/docker-compose.test.yml logs

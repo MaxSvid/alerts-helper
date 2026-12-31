@@ -27,7 +27,7 @@ def pytest_asyncio_loop_factories(config, item):
 
 def _unavailable(reason: str):
     """Skip the test, or fail it where the database is required (CI)."""
-    if os.environ.get("REQUIRE_TEST_DB"):
+    if os.environ.get("REQUIRE_TEST_DB") == "1":
         pytest.fail(reason)
     pytest.skip(reason)
 
