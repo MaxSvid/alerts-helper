@@ -1,3 +1,6 @@
+import asyncio
+import dataclasses
+
 import pytest
 import pytest_asyncio
 from conftest import TEST_ADDRESS_PREFIX, TEST_USERS
@@ -44,6 +47,9 @@ async def wallets(database, settings):
     return WalletRepository(database, settings)
 
 
+# add
+
+
 async def test_add_returns_added(wallets):
     assert await wallets.add(REGULAR, address(1), "Whale") == "added"
 
@@ -87,7 +93,7 @@ async def test_same_label_ignoring_case_is_label_taken(wallets, database):
 
 async def test_unknown_user_raises(database, settings):
     wallets = WalletRepository(database, settings)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="unknown user"):
         await wallets.add(REGULAR, address(1))
     assert await wallet_count(database, address(1)) == 0
 
@@ -96,3 +102,57 @@ async def test_label_is_cleaned_before_saving(wallets, database):
     await wallets.add(REGULAR, address(1), "  big \t\n whale ")
     await wallets.add(REGULAR, address(2), "   ")
     assert set(await labels(database, REGULAR)) == {"big whale", None}
+
+
+# remove and list
+
+
+async def test_remove_then_remove_again(wallets):
+    await wallets.add(REGULAR, address(1))
+    assert await wallets.remove(REGULAR, address(1)) == "removed"
+    assert await wallets.remove(REGULAR, address(1)) == "not_tracked"
+
+
+async def test_removing_a_shared_wallet_keeps_it_for_the_other_user(wallets):
+    await wallets.add(TEAM, address(1))
+    await wallets.add(REGULAR, address(1))
+    await wallets.remove(REGULAR, address(1))
+
+    team_list = await wallets.list_for_user(TEAM)
+    assert [row["address"] for row in team_list] == [address(1)]
+
+
+async def test_list_shows_only_own_wallets_oldest_first(wallets):
+    await wallets.add(TEAM, address(1), "Team whale")
+    await wallets.add(REGULAR, address(2), "Second")
+    await wallets.add(REGULAR, address(1), "First shared")
+
+    assert await wallets.list_for_user(REGULAR) == [
+        {"address": address(2), "label": "Second"},
+        {"address": address(1), "label": "First shared"},
+    ]
+
+async def test_remove_leaves_the_other_wallets(wallets):
+    await wallets.add(REGULAR, address(1))
+    await wallets.add(REGULAR, address(2))
+    await wallets.remove(REGULAR, address(1))
+
+    assert await wallets.list_for_user(REGULAR) == [{"address": address(2), "label": None}]
+
+async def test_parallel_adds_never_pass_the_limit(wallets, database, settings):
+    limited = WalletRepository(database, dataclasses.replace(settings, max_wallets_per_user=3))
+
+    # Open all 8 pool connections first, so the adds really run at the same time.
+    barrier = asyncio.Barrier(8)
+
+    async def hold_connection():
+        async with database.connection():
+            await barrier.wait()
+
+    await asyncio.gather(*(hold_connection() for _ in range(8)))
+
+    results = await asyncio.gather(*(limited.add(REGULAR, address(n)) for n in range(1, 9)))
+
+    assert results.count("added") == 3
+    assert results.count("limit") == 5
+    assert len(await limited.list_for_user(REGULAR)) == 3
