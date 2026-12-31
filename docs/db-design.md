@@ -45,7 +45,7 @@ plan where they differ.
 - polymarket_name is the wallet's public Polymarket profile name, the
   same for every follower. label stays the user's own name.
 - There is no live database: the VPS database will be rebuilt from
-  db/init/ on postgres:18.
+  postgres/init/ on postgres:18.
 
 ## Constraints (lesson 5)
 - Address: lowercase only, CHECK '^0x[0-9a-f]{40}$'.

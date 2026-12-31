@@ -1,6 +1,6 @@
 # PolyPings Bot: Build Plan (for OpenSpec)
 
-Telegram bot that watches Polymarket wallets and sends each tracked wallet's new trades to the users who track it, using aiogram 3, psycopg 3 (async pool), the Polymarket Data API v2 and PostgreSQL (the bot connects directly for now, PgBouncer comes later). The schema lives in this repo: `db/init/` is its source of truth (since change 01a). The PostgreSQL-server repo will own the production server (compose, backups, firewall) and apply `db/init/` to it (change 13).
+Telegram bot that watches Polymarket wallets and sends each tracked wallet's new trades to the users who track it, using aiogram 3, psycopg 3 (async pool), the Polymarket Data API v2 and PostgreSQL (the bot connects directly for now, PgBouncer comes later). The schema lives in this repo: `postgres/init/` is its source of truth (since change 01a). The PostgreSQL-server repo will own the production server (compose, backups, firewall) and apply `postgres/init/` to it (change 13).
 
 ## 0. How to use this file
 
@@ -32,8 +32,8 @@ Telegram bot that watches Polymarket wallets and sends each tracked wallet's new
 | # | Decision | Why |
 |---|---|---|
 | D1 | **Detect trades by polling the Data API v2** (`/v2/activity`) behind a `TradeSource` interface | It is the API you asked to use, needs no RPC provider, and is far simpler. The on-chain listener decided earlier needs the V2 exchange ABI and addresses, which I could not confirm. The interface lets you add the on-chain source later without touching the rest. Trade-off: latency equals your poll interval (default 5 s per cycle), and rate limits are unknown (PROBE). |
-| D2 | **The schema lives in this repo; the PostgreSQL-server repo runs the production server** | `db/init/` is the source of truth (since change 01a), so the schema changes in the same PR as the code that needs it, and `docs/db-contract.md` describes what those files build. The PostgreSQL-server repo will own compose, backups and the firewall, and apply `db/init/`. No git submodule: neither a second schema copy nor a pointer to keep in step. |
-| D3 | **One database login (`usr_telegram_bot`) for the whole bot process** | `db/init/01_roles.sql` creates this login (your access doc calls it `app_telegram_bot`). Splitting the bot and the detector into two logins is possible later but is premature complexity for one process. |
+| D2 | **The schema lives in this repo; the PostgreSQL-server repo runs the production server** | `postgres/init/` is the source of truth (since change 01a), so the schema changes in the same PR as the code that needs it, and `docs/db-contract.md` describes what those files build. The PostgreSQL-server repo will own compose, backups and the firewall, and apply `postgres/init/`. No git submodule: neither a second schema copy nor a pointer to keep in step. |
+| D3 | **One database login (`usr_telegram_bot`) for the whole bot process** | `postgres/init/01_roles.sql` creates this login (your access doc calls it `app_telegram_bot`). Splitting the bot and the detector into two logins is possible later but is premature complexity for one process. |
 | D4 | **Outbox table for alerts**: detector writes "send X to user Y", dispatcher sends | A crash between "trade seen" and "message sent" loses nothing. At-least-once delivery (a rare duplicate after a crash is accepted). `LISTEN/NOTIFY` is avoided because PgBouncer transaction mode (planned for later) will not support it. The bot connects directly to PostgreSQL for now. |
 | D5 | **Open access; `TEAM_USER_IDS` only decides the higher limit** | The bot is for everyone, so no whitelist and no rejection message. The team list (the owner and 3 teammates) is read from `.env` and only affects the wallet limit. |
 | D6 | **Limits come from `Settings.wallet_limit(telegram_id)`**: `TEAM_MAX_WALLETS` (default 15) for team members, `MAX_WALLETS_PER_USER` (default 8) for everyone else; later a tiers table (public, team, paid) replaces it | Free for now, so a config value is enough. The limit is checked in the same transaction as the insert, after locking the user row, so two quick taps cannot exceed it. When tiers arrive, the `tiers` table and a database trigger replace this check, so no future script can bypass it. |
@@ -66,7 +66,7 @@ Verified by reading the Polymarket docs today:
 | Exact field names of `/v2/trades` and `/v2/positions` items | The docs page I could read was truncated. |
 | Rate limits (requests per second) | Sets the poll interval and concurrency. |
 | Delay between a trade on Polymarket and its appearance in the API | Sets the real "at the moment" latency. |
-| The real schema, columns and login. The database repo (commit `690f684`) has schemas `telegram` and `telegram_bot`, login `usr_telegram_bot`, tiers `standard`=5 / `team`=12 and one `wallets` row per user; the access doc says `app_telegram_bot`, `user_wallets` and `grp_*` roles | Settled: there is no live database. The VPS database will be rebuilt from `db/init/` on `postgres:18` (change 01a). |
+| The real schema, columns and login. The database repo (commit `690f684`) has schemas `telegram` and `telegram_bot`, login `usr_telegram_bot`, tiers `standard`=5 / `team`=12 and one `wallets` row per user; the access doc says `app_telegram_bot`, `user_wallets` and `grp_*` roles | Settled: there is no live database. The VPS database will be rebuilt from `postgres/init/` on `postgres:18` (change 01a). |
 
 Two older notes are now outdated by the v2 API: `/activity` no longer has the ~5,500-row offset cap (it uses cursors and `start`/`end`), and `/positions` now has `start`/`end`. Verify during the probe.
 
@@ -97,11 +97,11 @@ Your project root: `D:\PolyPing Core Projects\PolyPing Bot Alerts`. The package 
 ```
 PolyPing Bot Alerts/
 ├─ openspec/                     ← created by `openspec init`
-├─ db/                           ← SQL and Docker, no Python
+├─ postgres/                     ← SQL and Docker, no Python
 │   ├─ docker-compose.test.yml   ← local test database
 │   └─ init/                     ← the schema, source of truth (change 01a)
 ├─ docs/
-│   └─ db-contract.md            ← tables, columns and privileges built by db/init/ (change 01a)
+│   └─ db-contract.md            ← tables, columns and privileges built by postgres/init/ (change 01a)
 ├─ scripts/
 │   └─ probe_api.py              ← one-off API probe (change 05)
 ├─ src/polypings/
@@ -139,7 +139,7 @@ PolyPing Bot Alerts/
 ├─ .gitignore  pyproject.toml  uv.lock  README.md
 ```
 
-The two `db` folders differ: root `db/` is SQL and Docker, `src/polypings/db/` is the Python that talks to the database.
+The two folders differ: root `postgres/` is SQL and Docker, `src/polypings/db/` is the Python that talks to the database.
 
 Rules that keep it readable for teammates who do not code:
 - One file = one job. A handler never contains SQL; a repository never calls Telegram.
@@ -150,14 +150,14 @@ Rules that keep it readable for teammates who do not code:
 
 ## 6. Database contract
 
-The tables, constraint names and privileges are in `docs/db-contract.md`; the SQL lives in `db/init/`. There is no live database: the VPS database will be rebuilt from those files on `postgres:18`.
+The tables, constraint names and privileges are in `docs/db-contract.md`; the SQL lives in `postgres/init/`. There is no live database: the VPS database will be rebuilt from those files on `postgres:18`.
 
 The alert tables below come with change 01b and are still a *sketch* adapted from SQL I tested earlier in a sandbox with different table names. Retest it after you adapt it. The sketch keys `trade_events` and `wallet_cursors` by wallet address; change 01b keys both by `wallets.id` instead.
 
-**Migrations:** `db/init/` only builds an empty database. Migrations need their own change before the bot is deployed with real data.
+**Migrations:** `postgres/init/` only builds an empty database. Migrations need their own change before the bot is deployed with real data.
 
 ```sql
--- db/init/03_alert_tables.sql  (sketch; run as the owner of schema telegram_bot)
+-- postgres/init/03_alert_tables.sql  (sketch; run as the owner of schema telegram_bot)
 SET search_path = telegram_bot;
 BEGIN;
 
@@ -260,24 +260,24 @@ DB_PASSWORD=
 `config.py` doesn't read `BOT_USERNAME` or `ADMIN_CONTACT` yet; they are for later features. `DB_USER` is `usr_telegram_bot`. Empty optional numbers use the defaults (`POLL_SECONDS` 5, `MAX_WALLETS_PER_USER` 8, `TEAM_MAX_WALLETS` 15). In local development `DB_HOST=127.0.0.1` and `DB_PORT=55432` (the Docker test database, not the SSH tunnel); in Docker on the VPS `DB_HOST=dev1_postgres` and `DB_PORT=5432` (PgBouncer comes later).
 
 ### 01a: `minimal-bot-tables`  *(the database is later built from these files; the contract doc lives in the bot repo)*
-**Why:** the bot needs its first tables to start adding wallets, and the database repo's SQL for them is broken. There is no live database: the VPS database will be rebuilt from the SQL in `db/init/` on `postgres:18`.
+**Why:** the bot needs its first tables to start adding wallets, and the database repo's SQL for them is broken. There is no live database: the VPS database will be rebuilt from the SQL in `postgres/init/` on `postgres:18`.
 
 The source of truth is `openspec/changes/archive/2026-12-29-change-01a-minimal-bot-tables/` (proposal, design, specs, tasks) and `docs/db-design.md`.
 
-**Done when:** `db/init/` applies twice on the local test database; the database itself rejects a bad address and a duplicate follow; the database tests pass; `docs/db-contract.md` matches the test database.
+**Done when:** `postgres/init/` applies twice on the local test database; the database itself rejects a bad address and a duplicate follow; the database tests pass; `docs/db-contract.md` matches the test database.
 
 **Ask Claude to explain:** why `CHECK` and unique constraints belong in the database even when Python validates too.
 
-### 01b: `alert-tables`  *(do before change 06; the SQL lives in `db/init/`)*
+### 01b: `alert-tables`  *(do before change 06; the SQL lives in `postgres/init/`)*
 **Why:** the detector and dispatcher store trades and queue alerts, so these tables must exist first.
 
 **Proposal prompt:**
-> Using the real table and column names in `docs/db-contract.md`, adapt the section 6 SQL into `db/init/03_alert_tables.sql`, which creates `trade_events`, `alert_outbox`, `wallet_cursors` and a `v_user_wallets` view (username, wallet address, label, tracked-since time). Key `trade_events` and `wallet_cursors` by `wallets.id` (a `wallet_id` column), not by address. It must run twice without error and be applied to the test database first. Test the "store a trade and queue alerts in one statement" query: a replayed trade queues 0 alerts and two users tracking the same wallet get two alerts. Update `docs/db-contract.md`.
+> Using the real table and column names in `docs/db-contract.md`, adapt the section 6 SQL into `postgres/init/03_alert_tables.sql`, which creates `trade_events`, `alert_outbox`, `wallet_cursors` and a `v_user_wallets` view (username, wallet address, label, tracked-since time). Key `trade_events` and `wallet_cursors` by `wallets.id` (a `wallet_id` column), not by address. It must run twice without error and be applied to the test database first. Test the "store a trade and queue alerts in one statement" query: a replayed trade queues 0 alerts and two users tracking the same wallet get two alerts. Update `docs/db-contract.md`.
 
 **Note:** key `trade_events` and `wallet_cursors` by `wallets.id`. The fan-out query then joins `tracked_wallets` on `wallet_id` directly.
 
 **Tasks:**
-- [ ] Adapt the section 6 SQL to the real names (privileges follow `db/init/01_roles.sql`: run as the role that owns schema `telegram_bot`)
+- [ ] Adapt the section 6 SQL to the real names (privileges follow `postgres/init/01_roles.sql`: run as the role that owns schema `telegram_bot`)
 - [ ] Apply to the test database twice; test the one-statement store-and-fan-out query and the outbox claim query (two claims never overlap)
 - [ ] If the VPS database already holds data by then, apply the new file there as the role that owns schema `telegram_bot`
 - [ ] Verify as the bot login: it can INSERT into `trade_events` and cannot CREATE TABLE
@@ -402,12 +402,12 @@ The source of truth is `openspec/changes/archive/2026-12-29-change-01a-minimal-b
 **Why:** run it on the VPS with the laptop off.
 
 **Proposal prompt:**
-> Add a `Dockerfile` (python slim, uv or pip install from the lockfile, non-root user, `CMD python main.py`), `.dockerignore` (including `.venv/`, `.env`, `tests/`), a `docker-compose.yml` for the bot service attached to the external Docker network `alpha1_vps_network` (where PostgreSQL runs), `restart: unless-stopped`, `env_file: .env`, and `DB_HOST=dev1_postgres`, `DB_PORT=5432`. Add `deploy.sh`: `set -euo pipefail`, `git pull --ff-only`, `docker compose build`, `docker compose up -d --no-deps bot`, then tail the last 20 log lines. Add `db/` to `.dockerignore`. Add a short `docs/deploy.md` with the order for schema changes: change `db/init/` (plus a migration once there is real data) and `docs/db-contract.md` in this repo, merge, apply on the VPS from the PostgreSQL-server repo, then deploy.
+> Add a `Dockerfile` (python slim, uv or pip install from the lockfile, non-root user, `CMD python main.py`), `.dockerignore` (including `.venv/`, `.env`, `tests/`), a `docker-compose.yml` for the bot service attached to the external Docker network `alpha1_vps_network` (where PostgreSQL runs), `restart: unless-stopped`, `env_file: .env`, and `DB_HOST=dev1_postgres`, `DB_PORT=5432`. Add `deploy.sh`: `set -euo pipefail`, `git pull --ff-only`, `docker compose build`, `docker compose up -d --no-deps bot`, then tail the last 20 log lines. Add `postgres/` to `.dockerignore`. Add a short `docs/deploy.md` with the order for schema changes: change `postgres/init/` (plus a migration once there is real data) and `docs/db-contract.md` in this repo, merge, apply on the VPS from the PostgreSQL-server repo, then deploy.
 
 **Notes:**
 - The external network is `alpha1_vps_network` (explicit `name:` in `production-docker-compose.yaml`).
 - Inside `alpha1_vps_network`, containers reach Postgres at `dev1_postgres:5432` and PgBouncer at `dev1_pgbouncer:5432` (6432 is only the host-published port), so `DB_HOST=pgbouncer` / `DB_PORT=6432` there is wrong. The bot uses Postgres directly until PgBouncer is added.
-- The PostgreSQL-server repo runs the VPS database stack and applies this repo's `db/init/` (change 13, needed first). The bot image never needs `db/`.
+- The PostgreSQL-server repo runs the VPS database stack and applies this repo's `postgres/init/` (change 13, needed first). The bot image never needs `postgres/`.
 - Before deploying with real data, migrations need their own change.
 - If the bot repo is private, the VPS needs read access to it (a deploy key).
 
@@ -425,9 +425,9 @@ The source of truth is `openspec/changes/archive/2026-12-29-change-01a-minimal-b
 **Why:** this repo owns the schema, but the production server needs one owner for compose, backups and the firewall.
 
 **Proposal prompt:**
-> In the PostgreSQL-server repo, rebuild the VPS database on `postgres:18` from this bot repo's `db/init/` (no second copy of the table SQL kept by hand), run as one admin role that owns schema `telegram_bot`, with `BOT_DB_USER=usr_telegram_bot` and `BOT_DB_PASSWORD` passed to the container. That repo owns the production compose file, backups and the firewall. See "Database repo follow-up" in `docs/db-contract.md`.
+> In the PostgreSQL-server repo, rebuild the VPS database on `postgres:18` from this bot repo's `postgres/init/` (no second copy of the table SQL kept by hand), run as one admin role that owns schema `telegram_bot`, with `BOT_DB_USER=usr_telegram_bot` and `BOT_DB_PASSWORD` passed to the container. That repo owns the production compose file, backups and the firewall. See "Database repo follow-up" in `docs/db-contract.md`.
 
-**Done when:** a fresh VPS database is built from `db/init/`, the bot login can connect from `alpha1_vps_network` and cannot create tables, a backup has been restored once as a test, and the database port is not reachable from the internet.
+**Done when:** a fresh VPS database is built from `postgres/init/`, the bot login can connect from `alpha1_vps_network` and cannot create tables, a backup has been restored once as a test, and the database port is not reachable from the internet.
 
 ### 14 (later): `subscriptions-and-payments`  *(after the MVP)*
 **Why:** the free limits (15 team / 8 everyone else) are a placeholder; paying users will get a higher limit.
@@ -489,13 +489,13 @@ asyncio.run(main(sys.argv[1]))
 | 4 | 03 start and registration | S |
 | 5 | 04 wallet commands | M |
 | 6 | 05 client and probe | M |
-| 7 | 01b alert tables (`db/init/`) | M |
+| 7 | 01b alert tables (`postgres/init/`) | M |
 | 8 | 06 trade detector (adds TradeRepository, CursorRepository) | L |
 | 9 | 07 alert dispatcher (adds OutboxRepository) | M |
 | 10 | 08 positions | M |
 | 11 | 09 settings | S |
 | 12 | 10 reliability | M |
-| 13 | 13 the database repo applies `db/init/` | M |
+| 13 | 13 the database repo applies `postgres/init/` | M |
 | 14 | 11 deploy | M |
 | 15 | 12 on-chain source (optional) | L |
 | later | 14 subscriptions and payments (tiers table public / team / paid, database trigger) | M |
