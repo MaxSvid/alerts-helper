@@ -24,10 +24,10 @@ The developer writes the code and tests; Claude explains each concept first and 
 
 ## 5. CI, example file, plan
 
-- [ ] 5.1 Make database tests fail instead of skip when `REQUIRE_TEST_DB` is set (design 10); verify with the database stopped: skipped without the variable, failed with it
-- [ ] 5.2 `db-test` job in `.github/workflows/ci.yml`: write `postgres/.env` with throwaway values, `up -d --wait`, `uv run pytest tests/db` with `REQUIRE_TEST_DB=1`; verify both test jobs are green on the pull request
-- [ ] 5.3 `.env.example`: `DB_PORT=55432`; verify `uv run pytest tests/test_config.py` passes
-- [ ] 5.4 `docs/PLAN.md`: change 02 gets the new `add` order (no `ON CONFLICT` on the follow) and drops the watched-addresses list; change 06 gains that query with the `blocked_at` filter; verify by reading the diff
+- [x] 5.1 Make database tests fail instead of skip when `REQUIRE_TEST_DB` is set (design 10); verify with the database stopped: skipped without the variable, failed with it
+- [x] 5.2 `db-test` job in `.github/workflows/ci.yml`: write `postgres/.env` with throwaway values, `up -d --wait`, `uv run pytest tests/db` with `REQUIRE_TEST_DB=1`; verify both test jobs are green on the pull request
+- [x] 5.3 `.env.example`: `DB_PORT=55432`; verify `uv run pytest tests/test_config.py` passes
+- [x] 5.4 `docs/PLAN.md`: change 02 gets the new `add` order (no `ON CONFLICT` on the follow) and drops the watched-addresses list; change 06 gains that query with the `blocked_at` filter; verify by reading the diff
 
 ## Workflow follow-up
 
