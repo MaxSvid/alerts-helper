@@ -42,3 +42,42 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - run: uv run pytest -v
+
+  # The database tests, against a real Postgres 18 built from postgres/init/.
+  db-test:
+    name: db-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # Throwaway values: this database lives only inside this job.
+      - name: Write postgres/.env
+        run: |
+          cat > postgres/.env <<'EOF'
+          POSTGRES_USER=ci_owner
+          POSTGRES_PASSWORD=ci_owner_password
+          POSTGRES_DB=polypings_ci
+          BOT_DB_USER=usr_telegram_bot
+          BOT_DB_PASSWORD=ci_bot_password
+          EOF
+
+      - name: Start the test database
+        run: docker compose -f postgres/docker-compose.test.yml up -d --wait
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --locked
+
+      # REQUIRE_TEST_DB=1: a missing database fails the job instead of skipping.
+      - name: Database tests
+        run: uv run pytest tests/db -v
+        env:
+          REQUIRE_TEST_DB: "1"
+
+      # Only runs if a step above failed: shows why the database broke.
+      - name: Database logs
+        if: failure()
+        run: docker compose -f postgres/docker-compose.test.yml logs

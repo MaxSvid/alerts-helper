@@ -79,3 +79,31 @@ class WalletRepository:
                 raise
             return "label_taken"
         return "added"
+
+    async def remove(self, telegram_id: int, address: str) -> str:
+        """Stop tracking a wallet. Returns removed or not_tracked."""
+        async with self._database.connection() as conn:
+            cursor = await conn.execute(
+                """
+                DELETE FROM telegram_bot.tracked_wallets t
+                USING telegram_bot.wallets w
+                WHERE w.id = t.wallet_id AND t.telegram_id = %s AND w.address = %s
+                """,
+                (telegram_id, address),
+            )
+            return "removed" if cursor.rowcount else "not_tracked"
+
+    async def list_for_user(self, telegram_id: int) -> list[dict]:
+        """The wallets a user tracks, oldest first."""
+        async with self._database.connection() as conn:
+            cursor = await conn.execute(
+                """
+                SELECT w.address, t.label
+                FROM telegram_bot.tracked_wallets t
+                JOIN telegram_bot.wallets w ON w.id = t.wallet_id
+                WHERE t.telegram_id = %s
+                ORDER BY t.created_at, t.wallet_id
+                """,
+                (telegram_id,),
+            )
+            return await cursor.fetchall()

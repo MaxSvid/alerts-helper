@@ -1,4 +1,5 @@
 import asyncio
+import os
 from pathlib import Path
 
 import psycopg
@@ -24,9 +25,16 @@ def pytest_asyncio_loop_factories(config, item):
     return {"selector": asyncio.SelectorEventLoop}
 
 
+def _unavailable(reason: str):
+    """Skip the test, or fail it where the database is required (CI)."""
+    if os.environ.get("REQUIRE_TEST_DB") == "1":
+        pytest.fail(reason)
+    pytest.skip(reason)
+
+
 def _settings() -> dict:
     if not ENV_FILE.exists():
-        pytest.skip("postgres/.env not found: copy postgres/.env.example and fill it in")
+        _unavailable("postgres/.env not found: copy postgres/.env.example and fill it in")
     return dotenv_values(ENV_FILE)
 
 
@@ -43,7 +51,7 @@ def _connect(user_key: str, password_key: str) -> psycopg.Connection:
             autocommit=True,
         )
     except psycopg.OperationalError as error:
-        pytest.skip(f"test database not reachable: {error}")
+        _unavailable(f"test database not reachable: {error}")
 
 
 # Remove anything the repository tests created, and nothing else.
