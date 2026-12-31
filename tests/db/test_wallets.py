@@ -132,12 +132,14 @@ async def test_list_shows_only_own_wallets_oldest_first(wallets):
         {"address": address(1), "label": "First shared"},
     ]
 
+
 async def test_remove_leaves_the_other_wallets(wallets):
     await wallets.add(REGULAR, address(1))
     await wallets.add(REGULAR, address(2))
     await wallets.remove(REGULAR, address(1))
 
     assert await wallets.list_for_user(REGULAR) == [{"address": address(2), "label": None}]
+
 
 async def test_parallel_adds_never_pass_the_limit(wallets, database, settings):
     limited = WalletRepository(database, dataclasses.replace(settings, max_wallets_per_user=3))

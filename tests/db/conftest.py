@@ -1,5 +1,5 @@
 import asyncio
-import os  
+import os
 from pathlib import Path
 
 import psycopg
@@ -34,7 +34,7 @@ def _unavailable(reason: str):
 
 def _settings() -> dict:
     if not ENV_FILE.exists():
-        _unavailable("postgres/.env not found: copy postgres/.env.example and fill it in")  # CHANGED
+        _unavailable("postgres/.env not found: copy postgres/.env.example and fill it in")
     return dotenv_values(ENV_FILE)
 
 
@@ -51,7 +51,7 @@ def _connect(user_key: str, password_key: str) -> psycopg.Connection:
             autocommit=True,
         )
     except psycopg.OperationalError as error:
-        _unavailable(f"test database not reachable: {error}")  # CHANGED
+        _unavailable(f"test database not reachable: {error}")
 
 
 # Remove anything the repository tests created, and nothing else.
