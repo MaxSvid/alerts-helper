@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Database tests are safe and optional
-Database tests SHALL connect only to `127.0.0.1:55432` with values from `db/.env`, never read the root `.env` or change the process environment, and leave none of their rows behind. When `db/.env` is missing or the database is unreachable they SHALL be skipped with a reason, unless the run requires the test database, where they SHALL fail.
+Database tests SHALL connect only to `127.0.0.1:55432` with values from `postgres/.env`, never read the root `.env` or change the process environment, and leave none of their rows behind. When `postgres/.env` is missing or the database is unreachable they SHALL be skipped with a reason, unless the run requires the test database, where they SHALL fail.
 
 #### Scenario: Database not running
 - **WHEN** the whole test suite runs without the test database
