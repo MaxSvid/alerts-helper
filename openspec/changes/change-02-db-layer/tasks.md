@@ -19,8 +19,8 @@ The developer writes the code and tests; Claude explains each concept first and 
 
 ## 4. Remove, list, parallel adds
 
-- [ ] 4.1 `remove` and `list_for_user`; verify tests: `removed`, `not_tracked`, the other follower keeps a shared wallet, each user sees only their own, oldest first
-- [ ] 4.2 Parallel-add test with 8 connections opened first; verify exactly the limit succeed, and that the test fails with `FOR UPDATE` removed (then restore it)
+- [x] 4.1 `remove` and `list_for_user`; verify tests: `removed`, `not_tracked`, the other follower keeps a shared wallet, each user sees only their own, oldest first
+- [x] 4.2 Parallel-add test with 8 connections opened first; verify exactly the limit succeed, and that the test fails with `FOR UPDATE` removed (then restore it)
 
 ## 5. CI, example file, plan
 
