@@ -9,8 +9,8 @@ from dotenv import dotenv_values
 from polypings.config import load_settings
 from polypings.db.database import Database
 
-# The test database's settings: only db/.env, never the root .env.
-ENV_FILE = Path(__file__).resolve().parents[2] / "db" / ".env"
+# The test database's settings: only postgres/.env, never the root .env.
+ENV_FILE = Path(__file__).resolve().parents[2] / "postgres" / ".env"
 HOST = "127.0.0.1"
 PORT = 55432
 
@@ -26,7 +26,7 @@ def pytest_asyncio_loop_factories(config, item):
 
 def _settings() -> dict:
     if not ENV_FILE.exists():
-        pytest.skip("db/.env not found: copy db/.env.example and fill it in")
+        pytest.skip("postgres/.env not found: copy postgres/.env.example and fill it in")
     return dotenv_values(ENV_FILE)
 
 
@@ -77,7 +77,7 @@ def owner_db():
 
 @pytest.fixture
 def bot_user() -> str:
-    """The bot's username from db/.env."""
+    """The bot's username from postgres/.env."""
     return _settings()["BOT_DB_USER"]
 
 
