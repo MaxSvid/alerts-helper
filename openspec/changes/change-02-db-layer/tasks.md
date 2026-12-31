@@ -14,8 +14,8 @@ The developer writes the code and tests; Claude explains each concept first and 
 
 ## 3. WalletRepository.add
 
-- [ ] 3.1 Label normalising function; verify tests for tabs, line breaks, padding, blank and none
-- [ ] 3.2 `db/repositories/wallets.py` with `add` (design 4 to 7); verify tests: `added`, shared wallet stored once, `duplicate`, `limit`, `duplicate` at the limit, team and regular limits differ, `label_taken` in another letter case leaves nothing stored, unknown user raises
+- [x] 3.1 Label normalising function; verify tests for tabs, line breaks, padding, blank and none
+- [x] 3.2 `db/repositories/wallets.py` with `add` (design 4 to 7); verify tests: `added`, shared wallet stored once, `duplicate`, `limit`, `duplicate` at the limit, team and regular limits differ, `label_taken` in another letter case leaves nothing stored, unknown user raises
 
 ## 4. Remove, list, parallel adds
 
